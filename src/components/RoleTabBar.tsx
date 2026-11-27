@@ -1,17 +1,26 @@
 import React from 'react';
-import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { Tabs } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, touchTarget } from '@/theme/tokens';
 import { fontFamilies } from '@/theme/typography';
+
+type RoleTabBarProps = Parameters<
+  NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
+>[0];
 
 /**
  * Text-only bottom navigation bar with a top gold (#F5B800) indicator on the active tab,
  * matching the approved CampusSphere UI screens. Routes with tabBarItemStyle.display === 'none'
  * are hidden from the bar while remaining navigable inside the group.
  */
-export function RoleTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
-  const insets = useSafeAreaInsets();
+export function RoleTabBar({
+  state,
+  descriptors,
+  emitter,
+  navigateToTab,
+}: RoleTabBarProps) {
+  const safeInsets = useSafeAreaInsets();
 
   const visibleRoutes = state.routes.filter((route) => {
     const itemStyle = descriptors[route.key]?.options?.tabBarItemStyle as
@@ -21,7 +30,7 @@ export function RoleTabBar({ state, descriptors, navigation }: BottomTabBarProps
   });
 
   return (
-    <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 6) }]}>
+    <View style={[styles.container, { paddingBottom: Math.max(safeInsets.bottom, 6) }]}>
       {visibleRoutes.map((route) => {
         const routeIndex = state.routes.findIndex((r) => r.key === route.key);
         const { options } = descriptors[route.key];
@@ -33,13 +42,13 @@ export function RoleTabBar({ state, descriptors, navigation }: BottomTabBarProps
         const isFocused = state.index === routeIndex;
 
         const onPress = () => {
-          const event = navigation.emit({
+          const event = emitter.emit({
             type: 'tabPress',
             target: route.key,
             canPreventDefault: true,
           });
           if (!isFocused && !event.defaultPrevented) {
-            navigation.navigate(route.name, route.params);
+            navigateToTab(route.key);
           }
         };
 

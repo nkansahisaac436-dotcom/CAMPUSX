@@ -4,7 +4,7 @@ import Svg, { Path } from 'react-native-svg';
 import { colors, radii, spacing } from '@/theme/tokens';
 import { fontFamilies } from '@/theme/typography';
 
-const PU_LOGO = require('../../../assets/images/pu-logo.png');
+const PU_LOGO = require('../../assets/images/pu-logo.png');
 
 interface AuthHeaderProps {
   title: string;

@@ -40,12 +40,26 @@ npm --prefix functions install
 npm --prefix functions run build
 ```
 
-### 3. Run the App
+### 3. Run on Expo Go (SDK 58) Without Terminal QR Scanning
+The app is linked to Expo project `@heaven_bound/campussphere` (`d60c1ccb-babd-415f-8963-761a6ba3efd7`) and published via EAS Update (`preview` branch).
+- Open **Expo Go (SDK 58)** on your phone signed in as `heaven_bound` and launch **CampusSphere** directly from your projects list (no laptop or terminal QR needed).
+- To publish a new update to Expo:
+  ```bash
+  npx eas-cli update --branch preview --environment preview --message "Describe update"
+  ```
+- To run locally instead:
+  ```bash
+  npx expo start
+  ```
+
+### 4. Hosting Web Build on Vercel
+[vercel.json](vercel.json) is preconfigured for Expo Router single-page web export (`dist/`):
 ```bash
-npx expo start
+npm run build:web
+npx vercel --prod
 ```
 
-### 4. Firebase Emulators & Security Rules Tests
+### 5. Firebase Emulators & Security Rules Tests
 Requires Java (JDK 17+) and `firebase-tools`:
 ```bash
 npm run typecheck
@@ -53,7 +67,7 @@ npm run test:unit
 npm run test:rules
 ```
 
-### 5. Provisioning Admin & Optional Demo Seed Data
+### 6. Provisioning Admin & Optional Demo Seed Data
 - **Production Admin Creation** (no self-registration exists for Admins):
   ```bash
   cd scripts/seed

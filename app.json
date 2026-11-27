@@ -24,12 +24,34 @@
       },
       "package": "gh.edu.pentecost.campussphere"
     },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/images/pu-logo.png"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/d60c1ccb-babd-415f-8963-761a6ba3efd7"
+    },
     "plugins": [
       "expo-router",
       "expo-font"
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "d60c1ccb-babd-415f-8963-761a6ba3efd7"
+      }
+    },
+    "owner": "heaven_bound"
   }
 }

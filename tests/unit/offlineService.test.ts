@@ -19,7 +19,7 @@ jest.mock('react-native', () => ({
   Linking: { openURL: jest.fn(async () => undefined) },
 }));
 
-jest.mock('expo-file-system', () => ({
+jest.mock('expo-file-system/legacy', () => ({
   documentDirectory: 'file:///mock-docs/',
   cacheDirectory: 'file:///mock-cache/',
   getInfoAsync: jest.fn(async (uri: string) => {
