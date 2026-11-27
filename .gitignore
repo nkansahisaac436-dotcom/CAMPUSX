@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+functions/node_modules/
+functions/lib/
+scripts/seed/node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+functions/.env
+functions/.env.local
+serviceAccountKey.json
+*-firebase-adminsdk-*.json
+
+# Native builds
+android/
+ios/
+
+# Firebase emulator debug logs
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+.firebase/
+
+# Misc
+.DS_Store
+*.tsbuildinfo

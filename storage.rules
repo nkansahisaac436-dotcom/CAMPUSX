@@ -1,0 +1,50 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isActive() {
+      return isSignedIn() && request.auth.token.status == 'active';
+    }
+
+    function isAdmin() {
+      return isActive() && request.auth.token.role == 'admin';
+    }
+
+    function isLecturer() {
+      return isActive() && request.auth.token.role == 'lecturer';
+    }
+
+    function isAssignedLecturer(courseId) {
+      return isLecturer() &&
+        firestore.exists(/databases/(default)/documents/courses/$(courseId)) &&
+        request.auth.uid in firestore.get(/databases/(default)/documents/courses/$(courseId)).data.lecturerIds;
+    }
+
+    function isAllowedMaterialMimeType() {
+      return request.resource.contentType in [
+        'application/pdf',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      ];
+    }
+
+    match /materials/{courseId}/{fileName} {
+      allow read: if isActive();
+
+      allow create, update: if (isAdmin() || isAssignedLecturer(courseId)) &&
+        request.resource.size > 0 &&
+        request.resource.size <= 52428800 &&
+        isAllowedMaterialMimeType();
+
+      allow delete: if isAdmin() || isAssignedLecturer(courseId);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

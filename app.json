@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "CampusSphere",
+    "slug": "campussphere",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/pu-logo.png",
+    "scheme": "campussphere",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/images/pu-logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#14306B"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "gh.edu.pentecost.campussphere"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/pu-logo.png",
+        "backgroundColor": "#FFFFFF"
+      },
+      "package": "gh.edu.pentecost.campussphere"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

@@ -1,0 +1,127 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isActive() {
+      return isSignedIn() && request.auth.token.status == 'active';
+    }
+
+    function isAdmin() {
+      return isActive() && request.auth.token.role == 'admin';
+    }
+
+    function isLecturer() {
+      return isActive() && request.auth.token.role == 'lecturer';
+    }
+
+    function isAssignedLecturer(courseId) {
+      return isLecturer() &&
+        exists(/databases/$(database)/documents/courses/$(courseId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/courses/$(courseId)).data.lecturerIds;
+    }
+
+    // Users collection: strict role, status, and Act 843 consent enforcement
+    match /users/{uid} {
+      allow read: if isAdmin() || isOwner(uid);
+
+      // Self-registration only for student or lecturer in pending state with Act 843 consent
+      allow create: if isOwner(uid) &&
+        request.resource.data.role in ['student', 'lecturer'] &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.consentAccepted == true;
+
+      // Users cannot escalate role, activate themselves, or alter consent history
+      allow update: if isAdmin() || (
+        isOwner(uid) &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.status == resource.data.status &&
+        request.resource.data.consentAccepted == resource.data.consentAccepted &&
+        request.resource.data.consentAt == resource.data.consentAt
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // Academic structure: active users can read; only admins can create/edit/archive
+    match /faculties/{id} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+
+    match /departments/{id} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+
+    match /programmes/{id} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+
+    match /courses/{id} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+
+    // Materials: active users read published; assigned lecturers upload/manage their own
+    match /materials/{id} {
+      allow read: if isAdmin() ||
+        (isActive() && resource.data.status == 'published') ||
+        (isLecturer() && resource.data.uploadedBy == request.auth.uid);
+
+      allow create: if isAssignedLecturer(request.resource.data.courseId) &&
+        request.resource.data.uploadedBy == request.auth.uid &&
+        request.resource.data.type in ['notes', 'outline', 'assignment', 'past_question', 'marking_guide'] &&
+        request.resource.data.status in ['published', 'hidden'] &&
+        request.resource.data.fileSize is int &&
+        request.resource.data.fileSize > 0 &&
+        request.resource.data.fileSize <= 52428800;
+
+      allow update: if isAdmin() || (
+        isLecturer() &&
+        resource.data.uploadedBy == request.auth.uid &&
+        request.resource.data.uploadedBy == resource.data.uploadedBy &&
+        request.resource.data.courseId == resource.data.courseId &&
+        request.resource.data.status in ['published', 'hidden', 'removed']
+      );
+
+      allow delete: if isAdmin() || (
+        isLecturer() &&
+        resource.data.uploadedBy == request.auth.uid
+      );
+    }
+
+    // Download events for lecturer analytics
+    match /downloads/{id} {
+      allow read: if isAdmin() || (isActive() && resource.data.userId == request.auth.uid);
+      allow create: if isActive() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Sphere AI text chunks: accessed only via Cloud Functions (Admin SDK)
+    match /aiIndex/{materialId} {
+      allow read, write: if false;
+    }
+
+    // Accountability audit logs: readable by admins, written only by Cloud Functions
+    match /adminLogs/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Act 843 privacy / deletion requests
+    match /privacyRequests/{uid} {
+      allow read: if isAdmin() || isOwner(uid);
+      allow create, update: if isOwner(uid) || isAdmin();
+      allow delete: if isAdmin();
+    }
+  }
+}
