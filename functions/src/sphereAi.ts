@@ -36,7 +36,7 @@ function tokenize(text: string): string[] {
     .filter((w) => w.length > 2);
 }
 
-function selectRelevantChunks(
+export function selectRelevantChunks(
   allChunks: ChunkWithSource[],
   mode: AiMode,
   queryText: string,

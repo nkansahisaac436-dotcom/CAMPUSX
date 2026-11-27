@@ -37,11 +37,14 @@ beforeEach(async () => {
     await setDoc(doc(ctx.firestore(), 'courses', 'course-assigned'), {
       lecturerIds: ['lecturer-active'],
     });
+    await setDoc(doc(ctx.firestore(), 'courses', 'course-unassigned'), {
+      lecturerIds: ['other-lecturer'],
+    });
   });
 });
 
-describe('CampusSphere Storage Security Rules (Sprint 1)', () => {
-  test('blocks pending users from reading materials and allows active users', async () => {
+describe('CampusSphere Storage Security Rules', () => {
+  test('blocks unauthenticated, pending, and suspended users from reading materials', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await uploadBytes(
         ref(ctx.storage(), 'materials/course-assigned/week1.pdf'),
@@ -50,18 +53,24 @@ describe('CampusSphere Storage Security Rules (Sprint 1)', () => {
       );
     });
 
+    const anonStorage = testEnv.unauthenticatedContext().storage();
     const pendingStorage = testEnv
       .authenticatedContext('pending-student', { role: 'student', status: 'pending' })
+      .storage();
+    const suspendedStorage = testEnv
+      .authenticatedContext('suspended-student', { role: 'student', status: 'suspended' })
       .storage();
     const activeStorage = testEnv
       .authenticatedContext('active-student', { role: 'student', status: 'active' })
       .storage();
 
+    await assertFails(getBytes(ref(anonStorage, 'materials/course-assigned/week1.pdf')));
     await assertFails(getBytes(ref(pendingStorage, 'materials/course-assigned/week1.pdf')));
+    await assertFails(getBytes(ref(suspendedStorage, 'materials/course-assigned/week1.pdf')));
     await assertSucceeds(getBytes(ref(activeStorage, 'materials/course-assigned/week1.pdf')));
   });
 
-  test('blocks student uploads and invalid mime types', async () => {
+  test('blocks student uploads, unassigned lecturer uploads, and disallowed file types', async () => {
     const studentStorage = testEnv
       .authenticatedContext('active-student', { role: 'student', status: 'active' })
       .storage();
@@ -72,6 +81,14 @@ describe('CampusSphere Storage Security Rules (Sprint 1)', () => {
     await assertFails(
       uploadBytes(
         ref(studentStorage, 'materials/course-assigned/hack.pdf'),
+        new Uint8Array([1, 2, 3]),
+        { contentType: 'application/pdf' }
+      )
+    );
+
+    await assertFails(
+      uploadBytes(
+        ref(lecturerStorage, 'materials/course-unassigned/week1.pdf'),
         new Uint8Array([1, 2, 3]),
         { contentType: 'application/pdf' }
       )

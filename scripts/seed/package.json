@@ -1,0 +1,16 @@
+{
+  "name": "campussphere-seed",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "seed": "ts-node seed.ts",
+    "create-admin": "ts-node create-admin.ts"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.2.0"
+  },
+  "devDependencies": {
+    "ts-node": "^10.9.2",
+    "typescript": "^5.8.3"
+  }
+}
