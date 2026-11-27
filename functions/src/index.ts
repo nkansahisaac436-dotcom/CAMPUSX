@@ -11,3 +11,18 @@ export {
   setUserStatus,
   syncUserClaims,
 } from './auth';
+
+export {
+  upsertCourse,
+  upsertDepartment,
+  upsertFaculty,
+  upsertProgramme,
+} from './structure';
+
+export {
+  checkDuplicateMaterial,
+  publishMaterial,
+  updateMaterialStatus,
+} from './materials';
+
+export { recordMaterialDownload } from './downloads';

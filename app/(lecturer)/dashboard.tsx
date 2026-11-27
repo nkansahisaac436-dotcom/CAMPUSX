@@ -1,17 +1,20 @@
 import React, { useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ListRow } from '@/components/ui/ListRow';
 import { db } from '@/config/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { colors, radii, spacing } from '@/theme/tokens';
 import { fontFamilies, typography } from '@/theme/typography';
-import { Course } from '@/types/models';
+import { Course, Material } from '@/types/models';
 
 export default function LecturerDashboardScreen() {
   const { profile } = useAuth();
+  const router = useRouter();
   const [courses, setCourses] = useState<Course[]>([]);
-  const [totalDownloads, setTotalDownloads] = useState(0);
+  const [materials, setMaterials] = useState<Material[]>([]);
 
   useEffect(() => {
     if (!profile?.uid) return;
@@ -22,7 +25,9 @@ export default function LecturerDashboardScreen() {
       ),
       (snap) => {
         setCourses(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Course, 'id'>) }))
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Course, 'id'>) }))
+            .filter((c) => c.active !== false)
         );
       },
       () => {}
@@ -31,11 +36,11 @@ export default function LecturerDashboardScreen() {
     const unsubMaterials = onSnapshot(
       query(collection(db, 'materials'), where('uploadedBy', '==', profile.uid)),
       (snap) => {
-        const sum = snap.docs.reduce((acc, d) => {
-          const count = Number(d.data()?.downloadCount ?? 0);
-          return acc + (Number.isFinite(count) ? count : 0);
-        }, 0);
-        setTotalDownloads(sum);
+        setMaterials(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Material, 'id'>) }))
+            .filter((m) => m.status !== 'removed')
+        );
       },
       () => {}
     );
@@ -45,6 +50,11 @@ export default function LecturerDashboardScreen() {
       unsubMaterials();
     };
   }, [profile?.uid]);
+
+  const totalDownloads = materials.reduce(
+    (sum, m) => sum + (Number(m.downloadCount) || 0),
+    0
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -70,16 +80,23 @@ export default function LecturerDashboardScreen() {
             </Text>
           </View>
         ) : (
-          courses.map((course) => (
-            <View key={course.id} style={styles.courseRow}>
-              <Text style={typography.title}>
-                {course.code} · {course.title}
-              </Text>
-              <Text style={typography.caption}>
-                Level {course.level} · Semester {course.semester}
-              </Text>
-            </View>
-          ))
+          courses.map((course) => {
+            const count = materials.filter((m) => m.courseId === course.id).length;
+            return (
+              <ListRow
+                key={course.id}
+                title={`${course.code} · ${course.title}`}
+                subtitle={`Level ${course.level} · Sem ${course.semester} · ${count} ${count === 1 ? 'material' : 'materials'}`}
+                onPress={() =>
+                  router.push({
+                    pathname: '/(lecturer)/my-courses',
+                    params: { courseId: course.id },
+                  })
+                }
+                showChevron
+              />
+            );
+          })
         )}
       </ScrollView>
     </SafeAreaView>
@@ -119,16 +136,11 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   sectionTitle: {
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
   },
   emptyRow: {
     paddingVertical: spacing.lg,
     borderTopWidth: 1,
     borderColor: colors.line,
-  },
-  courseRow: {
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
   },
 });
