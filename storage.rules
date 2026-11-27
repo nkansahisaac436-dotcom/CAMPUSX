@@ -6,16 +6,33 @@ service firebase.storage {
       return request.auth != null;
     }
 
+    function userDocExists() {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid));
+    }
+
+    function effectiveRole() {
+      return request.auth.token.role != null
+        ? request.auth.token.role
+        : (userDocExists() ? firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role : null);
+    }
+
+    function effectiveStatus() {
+      return request.auth.token.status != null
+        ? request.auth.token.status
+        : (userDocExists() ? firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.status : null);
+    }
+
     function isActive() {
-      return isSignedIn() && request.auth.token.status == 'active';
+      return isSignedIn() && effectiveStatus() == 'active';
     }
 
     function isAdmin() {
-      return isActive() && request.auth.token.role == 'admin';
+      return isActive() && effectiveRole() == 'admin';
     }
 
     function isLecturer() {
-      return isActive() && request.auth.token.role == 'lecturer';
+      return isActive() && effectiveRole() == 'lecturer';
     }
 
     function isAssignedLecturer(courseId) {

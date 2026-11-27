@@ -5,7 +5,7 @@ import {
   signOut as firebaseSignOut,
   updateProfile,
 } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '@/config/firebase';
 import { AcademicLevel, UserProfile, UserRole } from '@/types/models';
@@ -57,6 +57,15 @@ interface CompleteRegistrationPayload {
   level?: AcademicLevel;
   consentAccepted: boolean;
   consentVersion: string;
+}
+
+function isFunctionUnavailable(err: unknown): boolean {
+  const code = (err as { code?: string })?.code ?? '';
+  return (
+    code === 'functions/not-found' ||
+    code === 'functions/unavailable' ||
+    code === 'functions/internal'
+  );
 }
 
 function mapFirebaseAuthError(err: unknown): string {
@@ -114,6 +123,11 @@ export async function loginWithRole({
       });
       emailToUse = result.data.email;
     } catch (err) {
+      if (isFunctionUnavailable(err)) {
+        throw new Error(
+          'Sign in with your registered email address (ID lookup requires Cloud Functions deployment).'
+        );
+      }
       throw new Error(mapFirebaseAuthError(err));
     }
   }
@@ -170,11 +184,7 @@ export async function registerStudentAccount(
     createdUid = cred.user.uid;
     await updateProfile(cred.user, { displayName: fullName });
 
-    const completeFn = httpsCallable<CompleteRegistrationPayload, { ok: boolean }>(
-      functions,
-      'completeRegistration'
-    );
-    await completeFn({
+    const payload: CompleteRegistrationPayload = {
       role: 'student',
       fullName,
       email,
@@ -184,11 +194,28 @@ export async function registerStudentAccount(
       level: input.level,
       consentAccepted: true,
       consentVersion: '2026.1',
-    });
+    };
+
+    try {
+      const completeFn = httpsCallable<CompleteRegistrationPayload, { ok: boolean }>(
+        functions,
+        'completeRegistration'
+      );
+      await completeFn(payload);
+    } catch (fnErr) {
+      if (!isFunctionUnavailable(fnErr)) throw fnErr;
+      const now = serverTimestamp();
+      await setDoc(doc(db, 'users', cred.user.uid), {
+        ...payload,
+        status: 'pending',
+        consentAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
 
     await cred.user.getIdToken(true);
   } catch (err) {
-    // Clean up partially created Auth account if profile registration fails
     if (createdUid && auth.currentUser?.uid === createdUid) {
       try {
         await auth.currentUser.delete();
@@ -225,11 +252,7 @@ export async function registerLecturerAccount(
     createdUid = cred.user.uid;
     await updateProfile(cred.user, { displayName: fullName });
 
-    const completeFn = httpsCallable<CompleteRegistrationPayload, { ok: boolean }>(
-      functions,
-      'completeRegistration'
-    );
-    await completeFn({
+    const payload: CompleteRegistrationPayload = {
       role: 'lecturer',
       fullName,
       email,
@@ -237,7 +260,25 @@ export async function registerLecturerAccount(
       departmentNote: input.departmentNote?.trim() || '',
       consentAccepted: true,
       consentVersion: '2026.1',
-    });
+    };
+
+    try {
+      const completeFn = httpsCallable<CompleteRegistrationPayload, { ok: boolean }>(
+        functions,
+        'completeRegistration'
+      );
+      await completeFn(payload);
+    } catch (fnErr) {
+      if (!isFunctionUnavailable(fnErr)) throw fnErr;
+      const now = serverTimestamp();
+      await setDoc(doc(db, 'users', cred.user.uid), {
+        ...payload,
+        status: 'pending',
+        consentAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
 
     await cred.user.getIdToken(true);
   } catch (err) {
@@ -265,11 +306,27 @@ export async function requestPasswordReset(email: string): Promise<void> {
 }
 
 export async function requestDataDeletion(): Promise<void> {
-  const fn = httpsCallable<Record<string, never>, { ok: boolean }>(
-    functions,
-    'requestDataDeletion'
-  );
-  await fn({});
+  try {
+    const fn = httpsCallable<Record<string, never>, { ok: boolean }>(
+      functions,
+      'requestDataDeletion'
+    );
+    await fn({});
+  } catch (fnErr) {
+    if (!isFunctionUnavailable(fnErr) || !auth.currentUser) throw fnErr;
+    const uid = auth.currentUser.uid;
+    const now = serverTimestamp();
+    await updateDoc(doc(db, 'users', uid), {
+      deletionRequestedAt: now,
+      updatedAt: now,
+    });
+    await setDoc(doc(db, 'privacyRequests', uid), {
+      uid,
+      type: 'data_deletion',
+      status: 'requested',
+      requestedAt: now,
+    });
+  }
 }
 
 export async function signOutAccount(): Promise<void> {
