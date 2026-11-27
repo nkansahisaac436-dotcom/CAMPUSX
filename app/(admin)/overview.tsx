@@ -1,19 +1,21 @@
 import React, { useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button } from '@/components/ui/Button';
+import { ListRow } from '@/components/ui/ListRow';
+import { TopPageHeader } from '@/components/ui/TopPageHeader';
 import { db } from '@/config/firebase';
-import { useAuth } from '@/context/AuthContext';
 import { colors, radii, spacing } from '@/theme/tokens';
 import { fontFamilies, typography } from '@/theme/typography';
-import { UserProfile } from '@/types/models';
+import { Material, UserProfile } from '@/types/models';
 
 export default function AdminOverviewScreen() {
-  const { signOut } = useAuth();
+  const router = useRouter();
   const [studentCount, setStudentCount] = useState(0);
   const [lecturerCount, setLecturerCount] = useState(0);
   const [pendingUsers, setPendingUsers] = useState<UserProfile[]>([]);
+  const [uploadsToModerate, setUploadsToModerate] = useState<Material[]>([]);
 
   useEffect(() => {
     const unsubUsers = onSnapshot(
@@ -37,29 +39,31 @@ export default function AdminOverviewScreen() {
       () => {}
     );
 
-    const unsubFlagged = onSnapshot(
-      query(collection(db, 'materials'), where('status', '==', 'flagged')),
-      () => {},
+    const unsubMaterials = onSnapshot(
+      query(collection(db, 'materials'), where('status', 'in', ['flagged', 'published'])),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Material, 'id'> & { moderatedAt?: unknown }),
+          }))
+          .filter((m) => m.status === 'flagged' || !m.moderatedAt);
+        setUploadsToModerate(list);
+      },
       () => {}
     );
 
     return () => {
       unsubUsers();
-      unsubFlagged();
+      unsubMaterials();
     };
   }, []);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.topRow}>
-          <View>
-            <Text style={typography.eyebrow}>ADMINISTRATION</Text>
-            <Text style={typography.h1}>Overview</Text>
-          </View>
-          <Text style={styles.puMark}>PU</Text>
-        </View>
+      <TopPageHeader eyebrow="ADMINISTRATION" title="Overview" />
 
+      <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.statsRow}>
           <View style={styles.statCard}>
             <Text style={styles.statLabel}>Students</Text>
@@ -72,32 +76,46 @@ export default function AdminOverviewScreen() {
         </View>
 
         <Text style={[typography.eyebrow, styles.sectionTitle]}>
-          WAITING FOR APPROVAL ({pendingUsers.length})
+          WAITING FOR APPROVAL
         </Text>
         {pendingUsers.length === 0 ? (
           <View style={styles.emptyRow}>
-            <Text style={typography.caption}>No pending sign-ups right now.</Text>
+            <Text style={typography.caption}>No accounts waiting for approval.</Text>
           </View>
         ) : (
-          pendingUsers.map((u) => (
-            <View key={u.uid} style={styles.listRow}>
-              <View style={styles.rowMain}>
-                <Text style={typography.title}>{u.fullName}</Text>
-                <Text style={typography.caption}>
-                  {u.role === 'student' ? 'Student' : 'Lecturer'} ·{' '}
-                  {u.studentId || u.staffId || u.email}
-                </Text>
-              </View>
-            </View>
+          pendingUsers.slice(0, 5).map((u) => (
+            <ListRow
+              key={u.uid}
+              title={u.fullName}
+              subtitle={`${u.role === 'student' ? 'Student' : 'Lecturer'} · ${
+                u.studentId || u.staffId || u.email
+              }`}
+              actionLabel="Review"
+              onActionPress={() => router.push('/(admin)/approvals')}
+              onPress={() => router.push('/(admin)/approvals')}
+            />
           ))
         )}
 
-        <Button
-          title="Log out"
-          onPress={signOut}
-          variant="outline"
-          style={styles.logoutBtn}
-        />
+        <Text style={[typography.eyebrow, styles.sectionTitleTop]}>
+          UPLOADS TO MODERATE
+        </Text>
+        {uploadsToModerate.length === 0 ? (
+          <View style={styles.emptyRow}>
+            <Text style={typography.caption}>No uploads waiting for moderation.</Text>
+          </View>
+        ) : (
+          uploadsToModerate.slice(0, 5).map((m) => (
+            <ListRow
+              key={m.id}
+              title={m.title}
+              subtitle={`${m.uploadedByName || 'Lecturer'} · ${m.status}`}
+              actionLabel="Check"
+              onActionPress={() => router.push('/(admin)/moderation')}
+              onPress={() => router.push('/(admin)/moderation')}
+            />
+          ))
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -105,18 +123,7 @@ export default function AdminOverviewScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.white },
-  content: { padding: spacing.xl, paddingBottom: spacing.xxxl },
-  topRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: spacing.xl,
-  },
-  puMark: {
-    fontFamily: fontFamilies.bold,
-    fontSize: 13,
-    color: colors.navy,
-  },
+  content: { paddingHorizontal: spacing.xl, paddingBottom: spacing.xxxl },
   statsRow: {
     flexDirection: 'row',
     gap: spacing.md,
@@ -141,22 +148,15 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   sectionTitle: {
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  sectionTitleTop: {
+    marginTop: spacing.xl,
+    marginBottom: spacing.xs,
   },
   emptyRow: {
     paddingVertical: spacing.lg,
     borderTopWidth: 1,
     borderColor: colors.line,
-  },
-  listRow: {
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-  },
-  rowMain: {
-    flex: 1,
-  },
-  logoutBtn: {
-    marginTop: spacing.xxl,
   },
 });

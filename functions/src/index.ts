@@ -26,3 +26,9 @@ export {
 } from './materials';
 
 export { recordMaterialDownload } from './downloads';
+
+export { onMaterialCreatedIndex } from './indexing';
+
+export { askSphereAi } from './sphereAi';
+
+export { moderateMaterial } from './admin';

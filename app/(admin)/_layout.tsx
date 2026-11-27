@@ -11,6 +11,13 @@ export default function AdminTabsLayout() {
       <Tabs.Screen name="approvals" options={{ title: 'Approvals' }} />
       <Tabs.Screen name="structure" options={{ title: 'Structure' }} />
       <Tabs.Screen name="users" options={{ title: 'Users' }} />
+      <Tabs.Screen
+        name="moderation"
+        options={{
+          title: 'Moderation',
+          tabBarItemStyle: { display: 'none' },
+        }}
+      />
     </Tabs>
   );
 }

@@ -7,21 +7,30 @@ import { fontFamilies } from '@/theme/typography';
 
 /**
  * Text-only bottom navigation bar with a top gold (#F5B800) indicator on the active tab,
- * matching the approved CampusSphere UI screens.
+ * matching the approved CampusSphere UI screens. Routes with tabBarItemStyle.display === 'none'
+ * are hidden from the bar while remaining navigable inside the group.
  */
 export function RoleTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
 
+  const visibleRoutes = state.routes.filter((route) => {
+    const itemStyle = descriptors[route.key]?.options?.tabBarItemStyle as
+      | { display?: string }
+      | undefined;
+    return itemStyle?.display !== 'none';
+  });
+
   return (
     <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 6) }]}>
-      {state.routes.map((route, index) => {
+      {visibleRoutes.map((route) => {
+        const routeIndex = state.routes.findIndex((r) => r.key === route.key);
         const { options } = descriptors[route.key];
         const label =
           typeof options.tabBarLabel === 'string'
             ? options.tabBarLabel
             : options.title ?? route.name;
 
-        const isFocused = state.index === index;
+        const isFocused = state.index === routeIndex;
 
         const onPress = () => {
           const event = navigation.emit({
