@@ -20,8 +20,8 @@ interface AuthHeaderProps {
 export function AuthHeader({ title, subtitle, compact = false }: AuthHeaderProps) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const safeTop = Math.max(insets.top, 20);
-  const contentHeight = compact ? 168 : 202;
+  const safeTop = Math.max(insets.top, 28);
+  const contentHeight = compact ? 176 : 212;
   const headerHeight = safeTop + contentHeight;
   const curveDrop = 32;
 
@@ -43,7 +43,7 @@ export function AuthHeader({ title, subtitle, compact = false }: AuthHeaderProps
       <View
         style={[
           styles.content,
-          { paddingTop: safeTop + (compact ? 10 : 14) },
+          { paddingTop: safeTop + (compact ? 18 : 24) },
           compact && styles.contentCompact,
         ]}
       >
