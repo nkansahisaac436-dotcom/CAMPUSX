@@ -82,6 +82,16 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ID-to-email lookup for Student ID / Staff ID login (single-doc get only; listing blocked)
+    match /loginLookup/{lookupId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.email is string;
+      allow update, delete: if isAdmin();
+    }
+
     // Faculties and departments: ADMIN ONLY writes (lecturers/students can never create or edit)
     match /faculties/{id} {
       allow read: if isActive();

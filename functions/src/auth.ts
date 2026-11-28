@@ -11,6 +11,10 @@ function normalizeId(value: string): string {
   return value.trim().toUpperCase().replace(/\s+/g, '');
 }
 
+function makeLookupKey(value: string): string {
+  return normalizeId(value).replace(/[^A-Z0-9_-]+/g, '_');
+}
+
 function normalizeEmail(value: string): string {
   return value.trim().toLowerCase();
 }
@@ -153,6 +157,17 @@ export const completeRegistration = onCall(async (request) => {
   }
 
   await userRef.set(profileDoc);
+  const idValue =
+    role === 'student'
+      ? String(profileDoc.studentId ?? '')
+      : String(profileDoc.staffId ?? '');
+  if (idValue) {
+    await db.collection('loginLookup').doc(makeLookupKey(idValue)).set({
+      uid,
+      email,
+      role,
+    });
+  }
   await admin.auth().setCustomUserClaims(uid, {
     role,
     status: 'pending',

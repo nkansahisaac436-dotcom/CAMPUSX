@@ -59,12 +59,17 @@ interface CompleteRegistrationPayload {
   consentVersion: string;
 }
 
+function makeLookupKey(identifier: string): string {
+  return normalizeIdentifier(identifier).replace(/[^A-Z0-9_-]+/g, '_');
+}
+
 function isFunctionUnavailable(err: unknown): boolean {
   const code = (err as { code?: string })?.code ?? '';
   return (
     code === 'functions/not-found' ||
     code === 'functions/unavailable' ||
-    code === 'functions/internal'
+    code === 'functions/internal' ||
+    code === 'functions/unknown'
   );
 }
 
@@ -123,12 +128,18 @@ export async function loginWithRole({
       });
       emailToUse = result.data.email;
     } catch (err) {
-      if (isFunctionUnavailable(err)) {
+      if (!isFunctionUnavailable(err)) {
+        throw new Error(mapFirebaseAuthError(err));
+      }
+      const lookupSnap = await getDoc(
+        doc(db, 'loginLookup', makeLookupKey(trimmed))
+      );
+      if (!lookupSnap.exists() || !lookupSnap.data()?.email) {
         throw new Error(
-          'Sign in with your registered email address (ID lookup requires Cloud Functions deployment).'
+          'No account found for this ID. Check your ID or sign in with your email address.'
         );
       }
-      throw new Error(mapFirebaseAuthError(err));
+      emailToUse = String(lookupSnap.data().email);
     }
   }
 
@@ -179,10 +190,15 @@ export async function registerStudentAccount(
   }
 
   let createdUid: string | null = null;
+  let profilePersisted = false;
   try {
     const cred = await createUserWithEmailAndPassword(auth, email, input.password);
     createdUid = cred.user.uid;
-    await updateProfile(cred.user, { displayName: fullName });
+    try {
+      await updateProfile(cred.user, { displayName: fullName });
+    } catch {
+      // Non-fatal if displayName update fails transiently
+    }
 
     const payload: CompleteRegistrationPayload = {
       role: 'student',
@@ -202,6 +218,7 @@ export async function registerStudentAccount(
         'completeRegistration'
       );
       await completeFn(payload);
+      profilePersisted = true;
     } catch (fnErr) {
       if (!isFunctionUnavailable(fnErr)) throw fnErr;
       const now = serverTimestamp();
@@ -212,11 +229,21 @@ export async function registerStudentAccount(
         createdAt: now,
         updatedAt: now,
       });
+      await setDoc(doc(db, 'loginLookup', makeLookupKey(studentId)), {
+        uid: cred.user.uid,
+        email,
+        role: 'student',
+      });
+      profilePersisted = true;
     }
 
-    await cred.user.getIdToken(true);
+    try {
+      await cred.user.getIdToken(true);
+    } catch {
+      // Never delete a persisted account if token refresh fails transiently
+    }
   } catch (err) {
-    if (createdUid && auth.currentUser?.uid === createdUid) {
+    if (!profilePersisted && createdUid && auth.currentUser?.uid === createdUid) {
       try {
         await auth.currentUser.delete();
       } catch {
@@ -247,10 +274,15 @@ export async function registerLecturerAccount(
   }
 
   let createdUid: string | null = null;
+  let profilePersisted = false;
   try {
     const cred = await createUserWithEmailAndPassword(auth, email, input.password);
     createdUid = cred.user.uid;
-    await updateProfile(cred.user, { displayName: fullName });
+    try {
+      await updateProfile(cred.user, { displayName: fullName });
+    } catch {
+      // Non-fatal if displayName update fails transiently
+    }
 
     const payload: CompleteRegistrationPayload = {
       role: 'lecturer',
@@ -268,6 +300,7 @@ export async function registerLecturerAccount(
         'completeRegistration'
       );
       await completeFn(payload);
+      profilePersisted = true;
     } catch (fnErr) {
       if (!isFunctionUnavailable(fnErr)) throw fnErr;
       const now = serverTimestamp();
@@ -278,11 +311,21 @@ export async function registerLecturerAccount(
         createdAt: now,
         updatedAt: now,
       });
+      await setDoc(doc(db, 'loginLookup', makeLookupKey(staffId)), {
+        uid: cred.user.uid,
+        email,
+        role: 'lecturer',
+      });
+      profilePersisted = true;
     }
 
-    await cred.user.getIdToken(true);
+    try {
+      await cred.user.getIdToken(true);
+    } catch {
+      // Never delete a persisted account if token refresh fails transiently
+    }
   } catch (err) {
-    if (createdUid && auth.currentUser?.uid === createdUid) {
+    if (!profilePersisted && createdUid && auth.currentUser?.uid === createdUid) {
       try {
         await auth.currentUser.delete();
       } catch {
