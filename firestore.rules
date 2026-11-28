@@ -39,6 +39,21 @@ service cloud.firestore {
       return isActive() && effectiveRole() == 'lecturer';
     }
 
+    function isValidProgrammeParents(facultyId, departmentId) {
+      return facultyId is string &&
+        departmentId is string &&
+        exists(/databases/$(database)/documents/faculties/$(facultyId)) &&
+        exists(/databases/$(database)/documents/departments/$(departmentId)) &&
+        get(/databases/$(database)/documents/departments/$(departmentId)).data.facultyId == facultyId;
+    }
+
+    function isValidCourseParents(facultyId, departmentId, programmeId) {
+      return isValidProgrammeParents(facultyId, departmentId) &&
+        programmeId is string &&
+        exists(/databases/$(database)/documents/programmes/$(programmeId)) &&
+        get(/databases/$(database)/documents/programmes/$(programmeId)).data.departmentId == departmentId;
+    }
+
     function isAssignedLecturer(courseId) {
       return isLecturer() &&
         exists(/databases/$(database)/documents/courses/$(courseId)) &&
@@ -67,7 +82,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Academic structure: active users can read; only admins can create/edit/archive
+    // Faculties and departments: ADMIN ONLY writes (lecturers/students can never create or edit)
     match /faculties/{id} {
       allow read: if isActive();
       allow write: if isAdmin();
@@ -78,14 +93,84 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Programmes: Admin and active Lecturers can create; only Admin or creator can update; Admin only delete/archive
     match /programmes/{id} {
       allow read: if isActive();
-      allow write: if isAdmin();
+
+      allow create: if (isAdmin() || isLecturer()) &&
+        isValidProgrammeParents(request.resource.data.facultyId, request.resource.data.departmentId) &&
+        request.resource.data.name is string &&
+        request.resource.data.name.size() > 0 &&
+        request.resource.data.active == true &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.resource.data.createdByRole == effectiveRole();
+
+      allow update: if isAdmin() || (
+        isLecturer() &&
+        resource.data.createdBy == request.auth.uid &&
+        request.resource.data.createdBy == resource.data.createdBy &&
+        request.resource.data.createdByRole == resource.data.createdByRole &&
+        request.resource.data.active == resource.data.active &&
+        isValidProgrammeParents(request.resource.data.facultyId, request.resource.data.departmentId)
+      );
+
+      allow delete: if isAdmin();
     }
 
+    // Courses: Admin and active Lecturers can create; only Admin or creator can update; Admin only delete/archive
     match /courses/{id} {
       allow read: if isActive();
-      allow write: if isAdmin();
+
+      allow create: if (isAdmin() || isLecturer()) &&
+        isValidCourseParents(
+          request.resource.data.facultyId,
+          request.resource.data.departmentId,
+          request.resource.data.programmeId
+        ) &&
+        request.resource.data.code is string &&
+        request.resource.data.code.size() > 0 &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
+        request.resource.data.level in [100, 200, 300, 400] &&
+        request.resource.data.semester in [1, 2] &&
+        request.resource.data.active == true &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.resource.data.createdByRole == effectiveRole() &&
+        (!isLecturer() || request.auth.uid in request.resource.data.lecturerIds);
+
+      allow update: if isAdmin() || (
+        isLecturer() &&
+        resource.data.createdBy == request.auth.uid &&
+        request.resource.data.createdBy == resource.data.createdBy &&
+        request.resource.data.createdByRole == resource.data.createdByRole &&
+        request.resource.data.active == resource.data.active &&
+        request.resource.data.level in [100, 200, 300, 400] &&
+        request.resource.data.semester in [1, 2] &&
+        isValidCourseParents(
+          request.resource.data.facultyId,
+          request.resource.data.departmentId,
+          request.resource.data.programmeId
+        )
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // Uniqueness lock documents to prevent duplicate programme names and course codes at Rules level
+    match /programmeKeys/{key} {
+      allow read: if isActive();
+      allow create: if (isAdmin() || isLecturer()) &&
+        !exists(/databases/$(database)/documents/programmeKeys/$(key));
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    match /courseKeys/{key} {
+      allow read: if isActive();
+      allow create: if (isAdmin() || isLecturer()) &&
+        !exists(/databases/$(database)/documents/courseKeys/$(key));
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     // Materials: active users read published; assigned lecturers upload/manage their own

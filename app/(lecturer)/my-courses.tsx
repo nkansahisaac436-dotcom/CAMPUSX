@@ -2,6 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  StructureFormModal,
+} from '@/components/StructureFormModal';
+import { Button } from '@/components/ui/Button';
 import { ListRow } from '@/components/ui/ListRow';
 import { PillChip } from '@/components/ui/PillChip';
 import { ScreenState } from '@/components/ui/ScreenState';
@@ -10,31 +14,58 @@ import { useAuth } from '@/context/AuthContext';
 import {
   fetchCourseMaterials,
   fetchCourses,
+  fetchDepartments,
+  fetchFaculties,
+  fetchProgrammes,
 } from '@/services/repositoryService';
 import { setMaterialVisibility } from '@/services/uploadService';
-import { colors, spacing } from '@/theme/tokens';
+import { colors, radii, spacing } from '@/theme/tokens';
 import { typography } from '@/theme/typography';
-import { Course, Material } from '@/types/models';
+import {
+  Course,
+  Department,
+  Faculty,
+  Material,
+  Programme,
+} from '@/types/models';
 import { formatFileSize, formatMaterialType } from '@/utils/format';
 
 export default function LecturerCoursesScreen() {
   const { profile } = useAuth();
   const params = useLocalSearchParams<{ courseId?: string }>();
+  const [faculties, setFaculties] = useState<Faculty[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [programmes, setProgrammes] = useState<Programme[]>([]);
+  const [allCourses, setAllCourses] = useState<Course[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState('');
   const [materials, setMaterials] = useState<Material[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const [modalKind, setModalKind] = useState<'programme' | 'course' | null>(null);
+  const [editingItem, setEditingItem] = useState<Programme | Course | null>(null);
+
   const loadCourses = useCallback(async () => {
     if (!profile?.uid) return;
     setLoading(true);
     try {
-      const list = await fetchCourses({ lecturerUid: profile.uid });
-      setCourses(list);
+      const [facs, depts, progs, myCrs, everyCrs] = await Promise.all([
+        fetchFaculties(),
+        fetchDepartments(),
+        fetchProgrammes(),
+        fetchCourses({ lecturerUid: profile.uid }),
+        fetchCourses(),
+      ]);
+      setFaculties(facs);
+      setDepartments(depts);
+      setProgrammes(progs);
+      setCourses(myCrs);
+      setAllCourses(everyCrs);
+
       const preferred =
-        params.courseId && list.some((c) => c.id === params.courseId)
+        params.courseId && myCrs.some((c) => c.id === params.courseId)
           ? params.courseId
-          : list[0]?.id ?? '';
+          : myCrs[0]?.id ?? '';
       setSelectedCourseId(preferred);
     } finally {
       setLoading(false);
@@ -84,41 +115,74 @@ export default function LecturerCoursesScreen() {
   };
 
   const handleDelete = (mat: Material) => {
-    Alert.alert(
-      'Delete material',
-      `Remove "${mat.title}" from student view?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await setMaterialVisibility(mat.id, 'removed');
-              await loadMaterials(selectedCourseId);
-            } catch (err) {
-              Alert.alert(
-                'Delete failed',
-                err instanceof Error ? err.message : 'Unable to delete.'
-              );
-            }
-          },
+    Alert.alert('Delete material', `Remove "${mat.title}" from student view?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await setMaterialVisibility(mat.id, 'removed');
+            await loadMaterials(selectedCourseId);
+          } catch (err) {
+            Alert.alert(
+              'Delete failed',
+              err instanceof Error ? err.message : 'Unable to delete.'
+            );
+          }
         },
-      ]
-    );
+      },
+    ]);
+  };
+
+  const openAdd = (kind: 'programme' | 'course') => {
+    if (faculties.length === 0 || departments.length === 0) {
+      Alert.alert(
+        'Structure unavailable',
+        'No faculties or departments yet. Please contact the Admin.'
+      );
+      return;
+    }
+    setEditingItem(null);
+    setModalKind(kind);
   };
 
   if (loading) {
     return <ScreenState mode="loading" title="Loading your courses..." />;
   }
 
+  const selectedCourse = courses.find((c) => c.id === selectedCourseId);
+  const myCreatedProgrammes = programmes.filter(
+    (p) => p.createdBy === profile?.uid
+  );
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <TopPageHeader eyebrow="LECTURER" title="My courses" />
       <ScrollView contentContainerStyle={styles.content}>
-        {courses.length === 0 ? (
+        <View style={styles.addPromptBox}>
           <Text style={typography.caption}>
-            No courses assigned to your account yet.
+            Programme or course not listed? Add it
+          </Text>
+          <View style={styles.addRow}>
+            <Button
+              title="Add programme"
+              onPress={() => openAdd('programme')}
+              variant="outline"
+              style={styles.halfBtn}
+            />
+            <Button
+              title="Add course"
+              onPress={() => openAdd('course')}
+              variant="outline"
+              style={styles.halfBtn}
+            />
+          </View>
+        </View>
+
+        {courses.length === 0 ? (
+          <Text style={styles.emptyText}>
+            No courses assigned to your account yet. Add a course above or wait for an administrator assignment.
           </Text>
         ) : (
           <>
@@ -137,15 +201,33 @@ export default function LecturerCoursesScreen() {
               ))}
             </ScrollView>
 
+            {selectedCourse && selectedCourse.createdBy === profile?.uid ? (
+              <View style={styles.createdMetaRow}>
+                <Text style={typography.small}>
+                  You created this course
+                  {selectedCourse.removalRequestedAt ? ' · Removal requested' : ''}
+                </Text>
+                <Button
+                  title="Edit course"
+                  onPress={() => {
+                    setEditingItem(selectedCourse);
+                    setModalKind('course');
+                  }}
+                  variant="outline"
+                  style={styles.editCourseBtn}
+                />
+              </View>
+            ) : null}
+
             {materials.length === 0 ? (
-              <Text style={[typography.caption, styles.emptyText]}>
+              <Text style={styles.emptyText}>
                 No materials uploaded for this course yet.
               </Text>
             ) : (
               materials.map((mat) => {
                 const isMine = mat.uploadedBy === profile?.uid;
                 return (
-                  <View key={mat.id} style={styles.matBlock}>
+                  <View key={mat.id}>
                     <ListRow
                       title={mat.title}
                       subtitle={`${formatMaterialType(mat.type)} · ${formatFileSize(mat.fileSize)} · ${mat.downloadCount ?? 0} downloads · ${mat.status}`}
@@ -183,7 +265,55 @@ export default function LecturerCoursesScreen() {
             )}
           </>
         )}
+
+        {myCreatedProgrammes.length > 0 ? (
+          <View style={styles.createdSection}>
+            <Text style={[typography.eyebrow, styles.sectionEyebrow]}>
+              PROGRAMMES YOU ADDED
+            </Text>
+            {myCreatedProgrammes.map((prog) => (
+              <ListRow
+                key={prog.id}
+                title={prog.name}
+                subtitle={
+                  prog.removalRequestedAt
+                    ? 'Removal requested'
+                    : `${prog.durationLevels ?? 4} levels`
+                }
+                actionLabel="Edit"
+                onActionPress={() => {
+                  setEditingItem(prog);
+                  setModalKind('programme');
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
       </ScrollView>
+
+      {modalKind ? (
+        <StructureFormModal
+          visible
+          kind={modalKind}
+          userRole="lecturer"
+          currentUid={profile?.uid ?? ''}
+          faculties={faculties}
+          departments={departments}
+          programmes={programmes}
+          courses={allCourses}
+          editingItem={editingItem}
+          onClose={() => {
+            setModalKind(null);
+            setEditingItem(null);
+          }}
+          onSaved={async (res) => {
+            await loadCourses();
+            if (res.kind === 'course') {
+              setSelectedCourseId(res.id);
+            }
+          }}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -191,13 +321,49 @@ export default function LecturerCoursesScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.white },
   content: { paddingHorizontal: spacing.xl, paddingBottom: spacing.xxxl },
+  addPromptBox: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+  },
+  addRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  halfBtn: {
+    flex: 1,
+    minHeight: 44,
+  },
   chips: {
     flexDirection: 'row',
     gap: spacing.sm,
-    paddingBottom: spacing.lg,
+    paddingBottom: spacing.md,
+  },
+  createdMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+    marginBottom: spacing.xs,
+    gap: spacing.md,
+  },
+  editCourseBtn: {
+    minHeight: 38,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   emptyText: {
+    ...typography.caption,
     paddingVertical: spacing.xl,
   },
-  matBlock: {},
+  createdSection: {
+    marginTop: spacing.xxl,
+  },
+  sectionEyebrow: {
+    marginBottom: spacing.xs,
+  },
 });

@@ -9,6 +9,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  StructureFormModal,
+  StructureSavedResult,
+} from '@/components/StructureFormModal';
 import { Button } from '@/components/ui/Button';
 import { ListRow } from '@/components/ui/ListRow';
 import { PillChip } from '@/components/ui/PillChip';
@@ -78,6 +82,7 @@ export default function LecturerUploadScreen() {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [programmes, setProgrammes] = useState<Programme[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
+  const [allCourses, setAllCourses] = useState<Course[]>([]);
 
   // Step 1
   const [facultyId, setFacultyId] = useState('');
@@ -107,19 +112,26 @@ export default function LecturerUploadScreen() {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
 
+  // Lecturer structure add modal
+  const [structureModalKind, setStructureModalKind] = useState<
+    'programme' | 'course' | null
+  >(null);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [facs, depts, progs, crs] = await Promise.all([
+      const [facs, depts, progs, myCrs, everyCrs] = await Promise.all([
         fetchFaculties(),
         fetchDepartments(),
         fetchProgrammes(),
         fetchCourses({ lecturerUid: profile?.uid }),
+        fetchCourses(),
       ]);
       setFaculties(facs);
       setDepartments(depts);
       setProgrammes(progs);
-      setCourses(crs);
+      setCourses(myCrs);
+      setAllCourses(everyCrs);
     } finally {
       setLoading(false);
     }
@@ -274,6 +286,50 @@ export default function LecturerUploadScreen() {
     }
   };
 
+  const handleStructureSaved = async (result: StructureSavedResult) => {
+    await loadData();
+    if (result.facultyId) setFacultyId(result.facultyId);
+    if (result.departmentId) setDepartmentId(result.departmentId);
+    if (result.programmeId) setProgrammeId(result.programmeId);
+    if (result.kind === 'course') {
+      if (result.level) setLevel(result.level);
+      if (result.semester) setSemester(result.semester);
+      setSelectedCourseId(result.id);
+      setStep(2);
+    }
+  };
+
+  const handleSelectExistingStructure = (
+    kind: 'programme' | 'course',
+    item: Programme | Course
+  ) => {
+    setFacultyId(item.facultyId);
+    setDepartmentId(item.departmentId);
+    if (kind === 'programme') {
+      setProgrammeId(item.id);
+    } else {
+      const crs = item as Course;
+      setProgrammeId(crs.programmeId);
+      setLevel(crs.level);
+      setSemester(crs.semester);
+      if (crs.lecturerIds?.includes(profile?.uid ?? '')) {
+        setSelectedCourseId(crs.id);
+      }
+      setStep(2);
+    }
+  };
+
+  const openAddStructure = (kind: 'programme' | 'course') => {
+    if (faculties.length === 0 || departments.length === 0) {
+      Alert.alert(
+        'Structure unavailable',
+        'No faculties or departments yet. Please contact the Admin.'
+      );
+      return;
+    }
+    setStructureModalKind(kind);
+  };
+
   if (loading) {
     return <ScreenState mode="loading" title="Loading your courses..." />;
   }
@@ -286,6 +342,8 @@ export default function LecturerUploadScreen() {
         ? 'Level, semester, course'
         : 'Add the file';
 
+  const noParentsAvailable = faculties.length === 0 || departments.length === 0;
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <TopPageHeader
@@ -295,7 +353,6 @@ export default function LecturerUploadScreen() {
         backLabel="← Back"
       />
 
-      {/* 3-step gold progress indicator */}
       <View style={styles.progressRow}>
         {[1, 2, 3].map((idx) => (
           <View
@@ -313,51 +370,83 @@ export default function LecturerUploadScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {step === 1 ? (
-          <>
-            <SelectField
-              label="Faculty"
-              placeholder="Select faculty"
-              options={faculties.map((f) => ({ value: f.id, label: f.name }))}
-              value={facultyId}
-              onChange={(id) => {
-                setFacultyId(id);
-                setDepartmentId('');
-                setProgrammeId('');
-                setSelectedCourseId('');
-              }}
-            />
-            <SelectField
-              label="Department"
-              placeholder="Select department"
-              options={deptOptions.map((d) => ({ value: d.id, label: d.name }))}
-              value={departmentId}
-              onChange={(id) => {
-                setDepartmentId(id);
-                setProgrammeId('');
-                setSelectedCourseId('');
-              }}
-              disabled={!facultyId}
-            />
-            <SelectField
-              label="Programme"
-              placeholder="Select programme"
-              options={progOptions.map((p) => ({ value: p.id, label: p.name }))}
-              value={programmeId}
-              onChange={(id) => {
-                setProgrammeId(id);
-                setSelectedCourseId('');
-              }}
-              disabled={!departmentId}
-            />
+          noParentsAvailable ? (
+            <View style={styles.noticeBox}>
+              <Text style={styles.noticeText}>
+                No faculties or departments yet. Please contact the Admin.
+              </Text>
+            </View>
+          ) : (
+            <>
+              <SelectField
+                label="Faculty"
+                placeholder="Select faculty"
+                options={faculties.map((f) => ({ value: f.id, label: f.name }))}
+                value={facultyId}
+                onChange={(id) => {
+                  setFacultyId(id);
+                  setDepartmentId('');
+                  setProgrammeId('');
+                  setSelectedCourseId('');
+                }}
+              />
+              <SelectField
+                label="Department"
+                placeholder={
+                  facultyId ? 'Select department' : 'Choose faculty first'
+                }
+                options={deptOptions.map((d) => ({ value: d.id, label: d.name }))}
+                value={departmentId}
+                onChange={(id) => {
+                  setDepartmentId(id);
+                  setProgrammeId('');
+                  setSelectedCourseId('');
+                }}
+                disabled={!facultyId}
+              />
+              <SelectField
+                label="Programme"
+                placeholder={
+                  departmentId ? 'Select programme' : 'Choose department first'
+                }
+                options={progOptions.map((p) => ({ value: p.id, label: p.name }))}
+                value={programmeId}
+                onChange={(id) => {
+                  setProgrammeId(id);
+                  setSelectedCourseId('');
+                }}
+                disabled={!departmentId}
+              />
 
-            <Button
-              title="Continue"
-              onPress={() => setStep(2)}
-              disabled={!facultyId || !departmentId || !programmeId}
-              variant="navy"
-              style={styles.continueBtn}
-            />
-          </>
+              <View style={styles.addPromptBox}>
+                <Text style={typography.caption}>
+                  Programme or course not listed? Add it
+                </Text>
+                <View style={styles.addLinkRow}>
+                  <Button
+                    title="Add programme"
+                    onPress={() => openAddStructure('programme')}
+                    variant="outline"
+                    style={styles.smallBtn}
+                  />
+                  <Button
+                    title="Add course"
+                    onPress={() => openAddStructure('course')}
+                    variant="outline"
+                    style={styles.smallBtn}
+                  />
+                </View>
+              </View>
+
+              <Button
+                title="Continue"
+                onPress={() => setStep(2)}
+                disabled={!facultyId || !departmentId || !programmeId}
+                variant="navy"
+                style={styles.continueBtn}
+              />
+            </>
+          )
         ) : null}
 
         {step === 2 ? (
@@ -419,6 +508,20 @@ export default function LecturerUploadScreen() {
                 );
               })
             )}
+
+            <View style={styles.addPromptBox}>
+              <Text style={typography.caption}>
+                Programme or course not listed? Add it
+              </Text>
+              <View style={styles.addLinkRow}>
+                <Button
+                  title="Add course"
+                  onPress={() => openAddStructure('course')}
+                  variant="outline"
+                  style={styles.smallBtn}
+                />
+              </View>
+            </View>
 
             <Button
               title="Continue"
@@ -548,6 +651,27 @@ export default function LecturerUploadScreen() {
           </>
         ) : null}
       </ScrollView>
+
+      {structureModalKind ? (
+        <StructureFormModal
+          visible
+          kind={structureModalKind}
+          userRole="lecturer"
+          currentUid={profile?.uid ?? ''}
+          faculties={faculties}
+          departments={departments}
+          programmes={programmes}
+          courses={allCourses}
+          initialFacultyId={facultyId}
+          initialDepartmentId={departmentId}
+          initialProgrammeId={programmeId}
+          initialLevel={level}
+          initialSemester={semester}
+          onClose={() => setStructureModalKind(null)}
+          onSaved={handleStructureSaved}
+          onSelectExisting={handleSelectExistingStructure}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -574,6 +698,32 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: spacing.xl,
     paddingBottom: spacing.xxxl,
+  },
+  noticeBox: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: spacing.lg,
+  },
+  noticeText: {
+    ...typography.body,
+    fontSize: 14,
+  },
+  addPromptBox: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    padding: spacing.md,
+    marginTop: spacing.sm,
+  },
+  addLinkRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  smallBtn: {
+    flex: 1,
+    minHeight: 44,
   },
   breadcrumbBox: {
     backgroundColor: colors.surface,

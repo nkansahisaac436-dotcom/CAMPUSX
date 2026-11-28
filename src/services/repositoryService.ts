@@ -45,13 +45,24 @@ export async function fetchDepartments(
   includeInactive = false
 ): Promise<Department[]> {
   try {
-    const snap = await getDocs(collection(db, 'departments'));
-    let rows = snap.docs.map((d) => ({
+    const [deptSnap, facSnap] = await Promise.all([
+      getDocs(collection(db, 'departments')),
+      includeInactive ? Promise.resolve(null) : getDocs(collection(db, 'faculties')),
+    ]);
+    const activeFacultyIds = facSnap
+      ? new Set(facSnap.docs.filter((f) => f.data().active !== false).map((f) => f.id))
+      : null;
+
+    let rows = deptSnap.docs.map((d) => ({
       id: d.id,
       ...(d.data() as Omit<Department, 'id'>),
     }));
     if (!includeInactive) {
-      rows = rows.filter((d) => d.active !== false);
+      rows = rows.filter(
+        (d) =>
+          d.active !== false &&
+          (!activeFacultyIds || activeFacultyIds.has(d.facultyId))
+      );
       await mergeStructureCache({ departments: rows });
     }
     if (facultyId) {
@@ -71,13 +82,37 @@ export async function fetchProgrammes(
   includeInactive = false
 ): Promise<Programme[]> {
   try {
-    const snap = await getDocs(collection(db, 'programmes'));
-    let rows = snap.docs.map((d) => ({
+    const [progSnap, deptSnap, facSnap] = await Promise.all([
+      getDocs(collection(db, 'programmes')),
+      includeInactive ? Promise.resolve(null) : getDocs(collection(db, 'departments')),
+      includeInactive ? Promise.resolve(null) : getDocs(collection(db, 'faculties')),
+    ]);
+
+    const activeFacIds = facSnap
+      ? new Set(facSnap.docs.filter((f) => f.data().active !== false).map((f) => f.id))
+      : null;
+    const activeDeptIds = deptSnap
+      ? new Set(
+          deptSnap.docs
+            .filter(
+              (d) =>
+                d.data().active !== false &&
+                (!activeFacIds || activeFacIds.has(String(d.data().facultyId)))
+            )
+            .map((d) => d.id)
+        )
+      : null;
+
+    let rows = progSnap.docs.map((d) => ({
       id: d.id,
       ...(d.data() as Omit<Programme, 'id'>),
     }));
     if (!includeInactive) {
-      rows = rows.filter((p) => p.active !== false);
+      rows = rows.filter(
+        (p) =>
+          p.active !== false &&
+          (!activeDeptIds || activeDeptIds.has(p.departmentId))
+      );
       await mergeStructureCache({ programmes: rows });
     }
     if (departmentId) {
@@ -100,13 +135,49 @@ export async function fetchCourses(filters?: {
   includeInactive?: boolean;
 }): Promise<Course[]> {
   try {
-    const snap = await getDocs(collection(db, 'courses'));
-    let rows = snap.docs.map((d) => ({
+    const [courseSnap, progSnap, deptSnap, facSnap] = await Promise.all([
+      getDocs(collection(db, 'courses')),
+      filters?.includeInactive ? Promise.resolve(null) : getDocs(collection(db, 'programmes')),
+      filters?.includeInactive ? Promise.resolve(null) : getDocs(collection(db, 'departments')),
+      filters?.includeInactive ? Promise.resolve(null) : getDocs(collection(db, 'faculties')),
+    ]);
+
+    const activeFacIds = facSnap
+      ? new Set(facSnap.docs.filter((f) => f.data().active !== false).map((f) => f.id))
+      : null;
+    const activeDeptIds = deptSnap
+      ? new Set(
+          deptSnap.docs
+            .filter(
+              (d) =>
+                d.data().active !== false &&
+                (!activeFacIds || activeFacIds.has(String(d.data().facultyId)))
+            )
+            .map((d) => d.id)
+        )
+      : null;
+    const activeProgIds = progSnap
+      ? new Set(
+          progSnap.docs
+            .filter(
+              (p) =>
+                p.data().active !== false &&
+                (!activeDeptIds || activeDeptIds.has(String(p.data().departmentId)))
+            )
+            .map((p) => p.id)
+        )
+      : null;
+
+    let rows = courseSnap.docs.map((d) => ({
       id: d.id,
       ...(d.data() as Omit<Course, 'id'>),
     }));
     if (!filters?.includeInactive) {
-      rows = rows.filter((c) => c.active !== false);
+      rows = rows.filter(
+        (c) =>
+          c.active !== false &&
+          (!activeProgIds || activeProgIds.has(c.programmeId))
+      );
       await mergeStructureCache({ courses: rows });
     }
     if (filters?.programmeId) {

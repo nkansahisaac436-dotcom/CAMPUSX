@@ -36,15 +36,29 @@ export interface UserProfile {
 export interface Faculty {
   id: string;
   name: string;
+  normalizedName?: string;
   active: boolean;
+  createdBy?: string;
+  createdByRole?: UserRole;
   createdAt?: string | null;
+  updatedAt?: string | null;
+  archivedAt?: string | null;
+  archivedBy?: string | null;
 }
 
 export interface Department {
   id: string;
   facultyId: string;
   name: string;
+  normalizedName?: string;
   active: boolean;
+  createdBy?: string;
+  createdByRole?: UserRole;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  archivedByParentId?: string | null;
 }
 
 export interface Programme {
@@ -52,8 +66,19 @@ export interface Programme {
   departmentId: string;
   facultyId: string;
   name: string;
+  normalizedName?: string;
   durationLevels: number;
   active: boolean;
+  createdBy?: string;
+  createdByRole?: UserRole;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  archivedByParentId?: string | null;
+  removalRequestedAt?: string | null;
+  removalRequestedBy?: string | null;
+  removalRequestReason?: string | null;
 }
 
 export interface Course {
@@ -64,10 +89,21 @@ export interface Course {
   code: string;
   normalizedCode: string;
   title: string;
+  normalizedTitle?: string;
   level: AcademicLevel;
   semester: SemesterNumber;
   lecturerIds: string[];
   active: boolean;
+  createdBy?: string;
+  createdByRole?: UserRole;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  archivedByParentId?: string | null;
+  removalRequestedAt?: string | null;
+  removalRequestedBy?: string | null;
+  removalRequestReason?: string | null;
 }
 
 export interface Material {
@@ -83,6 +119,7 @@ export interface Material {
   uploadedBy: string;
   uploadedByName?: string;
   status: MaterialStatus;
+  archivedByParentId?: string | null;
   year?: number;
   semester?: SemesterNumber;
   verified?: boolean;
@@ -123,6 +160,8 @@ export interface AdminLog {
     | 'approve_material'
     | 'create_structure'
     | 'update_structure'
+    | 'archive_structure'
+    | 'restore_structure'
     | 'assign_lecturer';
   targetId: string;
   details?: string;

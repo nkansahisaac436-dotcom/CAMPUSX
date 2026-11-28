@@ -13,6 +13,9 @@ export {
 } from './auth';
 
 export {
+  archiveStructureItem,
+  requestStructureRemoval,
+  restoreStructureItem,
   upsertCourse,
   upsertDepartment,
   upsertFaculty,

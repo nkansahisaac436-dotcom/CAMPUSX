@@ -62,19 +62,51 @@ beforeEach(async () => {
       name: 'Science & Technology',
       active: true,
     });
+    await setDoc(doc(db, 'departments', 'dept-it'), {
+      facultyId: 'sci-tech',
+      name: 'Information Technology',
+      active: true,
+    });
+    await setDoc(doc(db, 'programmes', 'prog-bsc-it'), {
+      facultyId: 'sci-tech',
+      departmentId: 'dept-it',
+      name: 'BSc Information Technology',
+      durationLevels: 4,
+      active: true,
+      createdBy: 'lecturer-active',
+      createdByRole: 'lecturer',
+    });
     await setDoc(doc(db, 'courses', 'course-assigned'), {
+      facultyId: 'sci-tech',
+      departmentId: 'dept-it',
+      programmeId: 'prog-bsc-it',
       code: 'ITC 401',
       normalizedCode: 'ITC401',
       title: 'Software Engineering',
+      level: 400,
+      semester: 1,
       lecturerIds: ['lecturer-active'],
       active: true,
+      createdBy: 'admin-uid',
+      createdByRole: 'admin',
+    });
+    await setDoc(doc(db, 'courseKeys', 'prog-bsc-it_ITC401'), {
+      programmeId: 'prog-bsc-it',
+      normalizedCode: 'ITC401',
     });
     await setDoc(doc(db, 'courses', 'course-unassigned'), {
+      facultyId: 'sci-tech',
+      departmentId: 'dept-it',
+      programmeId: 'prog-bsc-it',
       code: 'ITC 405',
       normalizedCode: 'ITC405',
       title: 'Artificial Intelligence',
+      level: 400,
+      semester: 1,
       lecturerIds: ['other-lecturer'],
       active: true,
+      createdBy: 'other-lecturer',
+      createdByRole: 'lecturer',
     });
     await setDoc(doc(db, 'materials', 'mat-published'), {
       courseId: 'course-assigned',
@@ -182,10 +214,7 @@ describe('CampusSphere Firestore Security Rules', () => {
     );
   });
 
-  test('blocks student and lecturer from editing faculties, departments, programmes, or courses', async () => {
-    const studentDb = testEnv
-      .authenticatedContext('student-active', { role: 'student', status: 'active' })
-      .firestore();
+  test('lecturer trying to create or edit a faculty or department must fail', async () => {
     const lecturerDb = testEnv
       .authenticatedContext('lecturer-active', { role: 'lecturer', status: 'active' })
       .firestore();
@@ -194,16 +223,176 @@ describe('CampusSphere Firestore Security Rules', () => {
       .firestore();
 
     await assertFails(
-      setDoc(doc(studentDb, 'courses', 'c1'), { code: 'HACK 101' })
+      setDoc(doc(lecturerDb, 'faculties', 'fac-new'), {
+        name: 'Invented Faculty',
+        active: true,
+      })
     );
     await assertFails(
-      setDoc(doc(lecturerDb, 'departments', 'd1'), { name: 'IT' })
+      updateDoc(doc(lecturerDb, 'faculties', 'sci-tech'), { name: 'Renamed' })
+    );
+    await assertFails(
+      setDoc(doc(lecturerDb, 'departments', 'dept-new'), {
+        facultyId: 'sci-tech',
+        name: 'Invented Dept',
+        active: true,
+      })
     );
     await assertSucceeds(
-      setDoc(doc(adminDb, 'departments', 'd1'), {
+      setDoc(doc(adminDb, 'departments', 'dept-cs'), {
         facultyId: 'sci-tech',
-        name: 'Information Technology',
+        name: 'Computer Science',
         active: true,
+      })
+    );
+  });
+
+  test('student trying to create anything in structure must fail', async () => {
+    const studentDb = testEnv
+      .authenticatedContext('student-active', { role: 'student', status: 'active' })
+      .firestore();
+
+    await assertFails(
+      setDoc(doc(studentDb, 'faculties', 'f1'), { name: 'Fake', active: true })
+    );
+    await assertFails(
+      setDoc(doc(studentDb, 'departments', 'd1'), {
+        facultyId: 'sci-tech',
+        name: 'Fake',
+        active: true,
+      })
+    );
+    await assertFails(
+      setDoc(doc(studentDb, 'programmes', 'p1'), {
+        facultyId: 'sci-tech',
+        departmentId: 'dept-it',
+        name: 'Fake Prog',
+        durationLevels: 4,
+        active: true,
+        createdBy: 'student-active',
+        createdByRole: 'student',
+      })
+    );
+    await assertFails(
+      setDoc(doc(studentDb, 'courses', 'c1'), {
+        facultyId: 'sci-tech',
+        departmentId: 'dept-it',
+        programmeId: 'prog-bsc-it',
+        code: 'HACK 101',
+        title: 'Hack',
+        level: 100,
+        semester: 1,
+        lecturerIds: [],
+        active: true,
+        createdBy: 'student-active',
+        createdByRole: 'student',
+      })
+    );
+  });
+
+  test('lecturer can create programmes/courses under valid parents and edit own, but cannot delete or archive', async () => {
+    const lecturerDb = testEnv
+      .authenticatedContext('lecturer-active', { role: 'lecturer', status: 'active' })
+      .firestore();
+    const otherLecturerDb = testEnv
+      .authenticatedContext('other-lecturer', { role: 'lecturer', status: 'active' })
+      .firestore();
+    const adminDb = testEnv
+      .authenticatedContext('admin-uid', { role: 'admin', status: 'active' })
+      .firestore();
+
+    // Lecturer trying to delete or archive a programme must fail
+    await assertFails(deleteDoc(doc(lecturerDb, 'programmes', 'prog-bsc-it')));
+    await assertFails(
+      updateDoc(doc(lecturerDb, 'programmes', 'prog-bsc-it'), { active: false })
+    );
+
+    // Other lecturer cannot edit someone else's programme
+    await assertFails(
+      updateDoc(doc(otherLecturerDb, 'programmes', 'prog-bsc-it'), {
+        name: 'Hijacked',
+      })
+    );
+
+    // Creator lecturer can rename own programme while keeping active/ownership intact
+    await assertSucceeds(
+      updateDoc(doc(lecturerDb, 'programmes', 'prog-bsc-it'), {
+        name: 'BSc Information Tech',
+      })
+    );
+
+    // Invalid parent ID or invalid course level/semester must fail
+    await assertFails(
+      setDoc(doc(lecturerDb, 'courses', 'c-bad-level'), {
+        facultyId: 'sci-tech',
+        departmentId: 'dept-it',
+        programmeId: 'prog-bsc-it',
+        code: 'ITC 999',
+        title: 'Invalid Level',
+        level: 500,
+        semester: 1,
+        lecturerIds: ['lecturer-active'],
+        active: true,
+        createdBy: 'lecturer-active',
+        createdByRole: 'lecturer',
+      })
+    );
+    await assertFails(
+      setDoc(doc(lecturerDb, 'courses', 'c-bad-parent'), {
+        facultyId: 'sci-tech',
+        departmentId: 'dept-it',
+        programmeId: 'missing-prog',
+        code: 'ITC 102',
+        title: 'Missing Parent',
+        level: 100,
+        semester: 1,
+        lecturerIds: ['lecturer-active'],
+        active: true,
+        createdBy: 'lecturer-active',
+        createdByRole: 'lecturer',
+      })
+    );
+
+    // Valid lecturer course creation succeeds when auto-assigned
+    await assertSucceeds(
+      setDoc(doc(lecturerDb, 'courses', 'c-valid-lec'), {
+        facultyId: 'sci-tech',
+        departmentId: 'dept-it',
+        programmeId: 'prog-bsc-it',
+        code: 'ITC 210',
+        title: 'Web Engineering',
+        level: 200,
+        semester: 1,
+        lecturerIds: ['lecturer-active'],
+        active: true,
+        createdBy: 'lecturer-active',
+        createdByRole: 'lecturer',
+      })
+    );
+
+    // Admin can archive and delete
+    await assertSucceeds(
+      updateDoc(doc(adminDb, 'programmes', 'prog-bsc-it'), { active: false })
+    );
+    await assertSucceeds(deleteDoc(doc(adminDb, 'programmes', 'prog-bsc-it')));
+  });
+
+  test('duplicate course code lock document must fail', async () => {
+    const lecturerDb = testEnv
+      .authenticatedContext('lecturer-active', { role: 'lecturer', status: 'active' })
+      .firestore();
+
+    await assertFails(
+      setDoc(doc(lecturerDb, 'courseKeys', 'prog-bsc-it_ITC401'), {
+        programmeId: 'prog-bsc-it',
+        normalizedCode: 'ITC401',
+      })
+    );
+
+    await assertSucceeds(
+      setDoc(doc(lecturerDb, 'courseKeys', 'prog-bsc-it_ITC210'), {
+        programmeId: 'prog-bsc-it',
+        normalizedCode: 'ITC210',
       })
     );
   });

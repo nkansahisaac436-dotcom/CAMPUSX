@@ -1,27 +1,26 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  StructureFormModal,
+} from '@/components/StructureFormModal';
 import { Button } from '@/components/ui/Button';
 import { ListRow } from '@/components/ui/ListRow';
 import { PillChip } from '@/components/ui/PillChip';
 import { ScreenState } from '@/components/ui/ScreenState';
-import { SelectField } from '@/components/ui/SelectField';
 import { TopPageHeader } from '@/components/ui/TopPageHeader';
-import { UnderlinedInput } from '@/components/ui/UnderlinedInput';
+import { useAuth } from '@/context/AuthContext';
 import {
   fetchActiveLecturers,
-  upsertCourseRemote,
-  upsertDepartmentRemote,
-  upsertFacultyRemote,
-  upsertProgrammeRemote,
+  StructureKind,
 } from '@/services/adminStructureService';
 import {
   fetchCourses,
@@ -32,28 +31,24 @@ import {
 import { colors, radii, spacing, touchTarget } from '@/theme/tokens';
 import { fontFamilies, typography } from '@/theme/typography';
 import {
-  AcademicLevel,
   Course,
   Department,
   Faculty,
   Programme,
-  SemesterNumber,
   UserProfile,
 } from '@/types/models';
 
 type StructureTab = 'faculties' | 'departments' | 'programmes' | 'courses';
 
-const TABS: { key: StructureTab; label: string }[] = [
-  { key: 'faculties', label: 'Faculties' },
-  { key: 'departments', label: 'Departments' },
-  { key: 'programmes', label: 'Programmes' },
-  { key: 'courses', label: 'Courses' },
+const TABS: { key: StructureTab; label: string; kind: StructureKind }[] = [
+  { key: 'faculties', label: 'Faculties', kind: 'faculty' },
+  { key: 'departments', label: 'Departments', kind: 'department' },
+  { key: 'programmes', label: 'Programmes', kind: 'programme' },
+  { key: 'courses', label: 'Courses', kind: 'course' },
 ];
 
-const LEVELS: AcademicLevel[] = [100, 200, 300, 400];
-const SEMESTERS: SemesterNumber[] = [1, 2];
-
 export default function AdminStructureScreen() {
+  const { profile } = useAuth();
   const [tab, setTab] = useState<StructureTab>('faculties');
   const [loading, setLoading] = useState(true);
   const [faculties, setFaculties] = useState<Faculty[]>([]);
@@ -62,21 +57,17 @@ export default function AdminStructureScreen() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [lecturers, setLecturers] = useState<UserProfile[]>([]);
 
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [facultyFilter, setFacultyFilter] = useState('');
+  const [lecturerOnlyFilter, setLecturerOnlyFilter] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | undefined>(undefined);
-  const [nameInput, setNameInput] = useState('');
-  const [codeInput, setCodeInput] = useState('');
-  const [selectedFacultyId, setSelectedFacultyId] = useState('');
-  const [selectedDepartmentId, setSelectedDepartmentId] = useState('');
-  const [selectedProgrammeId, setSelectedProgrammeId] = useState('');
-  const [levelInput, setLevelInput] = useState<AcademicLevel>(100);
-  const [semesterInput, setSemesterInput] = useState<SemesterNumber>(1);
-  const [durationLevels, setDurationLevels] = useState(4);
-  const [selectedLecturerIds, setSelectedLecturerIds] = useState<string[]>([]);
-  const [activeInput, setActiveInput] = useState(true);
-  const [formError, setFormError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [editingItem, setEditingItem] = useState<
+    Faculty | Department | Programme | Course | null
+  >(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -107,128 +98,132 @@ export default function AdminStructureScreen() {
     loadAll();
   }, [loadAll]);
 
+  const currentKind: StructureKind =
+    TABS.find((t) => t.key === tab)?.kind ?? 'faculty';
+
   const openCreateModal = () => {
-    setEditingId(undefined);
-    setNameInput('');
-    setCodeInput('');
-    setSelectedFacultyId(faculties[0]?.id ?? '');
-    const firstDept = departments.find((d) => d.facultyId === faculties[0]?.id);
-    setSelectedDepartmentId(firstDept?.id ?? '');
-    const firstProg = programmes.find((p) => p.departmentId === firstDept?.id);
-    setSelectedProgrammeId(firstProg?.id ?? '');
-    setLevelInput(100);
-    setSemesterInput(1);
-    setDurationLevels(4);
-    setSelectedLecturerIds([]);
-    setActiveInput(true);
-    setFormError('');
+    setEditingItem(null);
     setModalOpen(true);
   };
 
-  const openEditFaculty = (item: Faculty) => {
-    setEditingId(item.id);
-    setNameInput(item.name);
-    setActiveInput(item.active !== false);
-    setFormError('');
+  const openEditModal = (
+    item: Faculty | Department | Programme | Course
+  ) => {
+    setEditingItem(item);
     setModalOpen(true);
   };
 
-  const openEditDepartment = (item: Department) => {
-    setEditingId(item.id);
-    setNameInput(item.name);
-    setSelectedFacultyId(item.facultyId);
-    setActiveInput(item.active !== false);
-    setFormError('');
-    setModalOpen(true);
-  };
+  const trimmedSearch = searchQuery.trim().toLowerCase();
+  const activeFaculties = useMemo(
+    () => faculties.filter((f) => f.active !== false),
+    [faculties]
+  );
 
-  const openEditProgramme = (item: Programme) => {
-    setEditingId(item.id);
-    setNameInput(item.name);
-    setSelectedFacultyId(item.facultyId);
-    setSelectedDepartmentId(item.departmentId);
-    setDurationLevels(item.durationLevels || 4);
-    setActiveInput(item.active !== false);
-    setFormError('');
-    setModalOpen(true);
-  };
+  const visibleFaculties = useMemo(
+    () => faculties.filter((f) => showArchived || f.active !== false),
+    [faculties, showArchived]
+  );
 
-  const openEditCourse = (item: Course) => {
-    setEditingId(item.id);
-    setCodeInput(item.code);
-    setNameInput(item.title);
-    setSelectedFacultyId(item.facultyId);
-    setSelectedDepartmentId(item.departmentId);
-    setSelectedProgrammeId(item.programmeId);
-    setLevelInput(item.level);
-    setSemesterInput(item.semester);
-    setSelectedLecturerIds(item.lecturerIds ?? []);
-    setActiveInput(item.active !== false);
-    setFormError('');
-    setModalOpen(true);
-  };
+  // Grouped Departments by Faculty
+  const groupedDepartments = useMemo(() => {
+    const groups: Array<{ faculty: Faculty; items: Department[] }> = [];
+    for (const fac of faculties) {
+      if (!showArchived && fac.active === false) continue;
+      const items = departments.filter(
+        (d) => d.facultyId === fac.id && (showArchived || d.active !== false)
+      );
+      if (items.length > 0) {
+        groups.push({ faculty: fac, items });
+      }
+    }
+    return groups;
+  }, [faculties, departments, showArchived]);
 
-  const toggleLecturer = (uid: string) => {
-    setSelectedLecturerIds((prev) =>
-      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
-    );
-  };
+  // Grouped Programmes by Department (with search, faculty filter, lecturer filter)
+  const groupedProgrammes = useMemo(() => {
+    const filtered = programmes.filter((p) => {
+      if (!showArchived && p.active === false) return false;
+      if (facultyFilter && p.facultyId !== facultyFilter) return false;
+      if (lecturerOnlyFilter && p.createdByRole !== 'lecturer') return false;
+      if (trimmedSearch && !p.name.toLowerCase().includes(trimmedSearch)) {
+        return false;
+      }
+      return true;
+    });
 
-  const handleSave = async () => {
-    setFormError('');
-    setSaving(true);
-    try {
-      if (tab === 'faculties') {
-        await upsertFacultyRemote({
-          id: editingId,
-          name: nameInput,
-          active: activeInput,
-        });
-      } else if (tab === 'departments') {
-        await upsertDepartmentRemote({
-          id: editingId,
-          facultyId: selectedFacultyId,
-          name: nameInput,
-          active: activeInput,
-        });
-      } else if (tab === 'programmes') {
-        await upsertProgrammeRemote({
-          id: editingId,
-          facultyId: selectedFacultyId,
-          departmentId: selectedDepartmentId,
-          name: nameInput,
-          durationLevels,
-          active: activeInput,
-        });
-      } else {
-        await upsertCourseRemote({
-          id: editingId,
-          facultyId: selectedFacultyId,
-          departmentId: selectedDepartmentId,
-          programmeId: selectedProgrammeId,
-          code: codeInput,
-          title: nameInput,
-          level: levelInput,
-          semester: semesterInput,
-          lecturerIds: selectedLecturerIds,
-          active: activeInput,
+    const groups: Array<{
+      header: string;
+      departmentId: string;
+      items: Programme[];
+    }> = [];
+
+    for (const dept of departments) {
+      const items = filtered.filter((p) => p.departmentId === dept.id);
+      if (items.length > 0) {
+        const fac = faculties.find((f) => f.id === dept.facultyId);
+        groups.push({
+          header: `${fac?.name ?? 'Faculty'} › ${dept.name}`,
+          departmentId: dept.id,
+          items,
         });
       }
-      setModalOpen(false);
-      await loadAll();
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save item.');
-    } finally {
-      setSaving(false);
     }
-  };
+    return groups;
+  }, [
+    programmes,
+    departments,
+    faculties,
+    showArchived,
+    facultyFilter,
+    lecturerOnlyFilter,
+    trimmedSearch,
+  ]);
 
-  const filteredDepartments = departments.filter(
-    (d) => d.facultyId === selectedFacultyId
-  );
-  const filteredProgrammes = programmes.filter(
-    (p) => p.departmentId === selectedDepartmentId
-  );
+  // Grouped Courses by Programme and Level (with search, faculty filter, lecturer filter)
+  const groupedCourses = useMemo(() => {
+    const filtered = courses.filter((c) => {
+      if (!showArchived && c.active === false) return false;
+      if (facultyFilter && c.facultyId !== facultyFilter) return false;
+      if (lecturerOnlyFilter && c.createdByRole !== 'lecturer') return false;
+      if (
+        trimmedSearch &&
+        !c.code.toLowerCase().includes(trimmedSearch) &&
+        !c.title.toLowerCase().includes(trimmedSearch)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const groups: Array<{
+      key: string;
+      header: string;
+      items: Course[];
+    }> = [];
+
+    for (const prog of programmes) {
+      const progCourses = filtered.filter((c) => c.programmeId === prog.id);
+      if (progCourses.length === 0) continue;
+      for (const lvl of [100, 200, 300, 400]) {
+        const lvlCourses = progCourses.filter((c) => c.level === lvl);
+        if (lvlCourses.length > 0) {
+          groups.push({
+            key: `${prog.id}_${lvl}`,
+            header: `${prog.name} · Level ${lvl}`,
+            items: lvlCourses,
+          });
+        }
+      }
+    }
+    return groups;
+  }, [
+    courses,
+    programmes,
+    showArchived,
+    facultyFilter,
+    lecturerOnlyFilter,
+    trimmedSearch,
+  ]);
 
   const ctaLabel =
     tab === 'faculties'
@@ -249,7 +244,10 @@ export default function AdminStructureScreen() {
           return (
             <Pressable
               key={item.key}
-              onPress={() => setTab(item.key)}
+              onPress={() => {
+                setTab(item.key);
+                setSearchQuery('');
+              }}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               style={[styles.tabItem, active && styles.tabItemActive]}
@@ -268,21 +266,87 @@ export default function AdminStructureScreen() {
       {loading ? (
         <ScreenState mode="loading" title="Loading structure..." />
       ) : (
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          {(tab === 'programmes' || tab === 'courses') ? (
+            <View style={styles.filterSection}>
+              <View style={styles.searchBox}>
+                <TextInput
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder={
+                    tab === 'programmes'
+                      ? 'Search programmes'
+                      : 'Search course code or title'
+                  }
+                  placeholderTextColor={colors.muted}
+                  style={styles.searchInput}
+                />
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterChipsRow}
+              >
+                <PillChip
+                  label="All faculties"
+                  selected={facultyFilter === ''}
+                  onPress={() => setFacultyFilter('')}
+                />
+                {activeFaculties.map((f) => (
+                  <PillChip
+                    key={f.id}
+                    label={f.name}
+                    selected={facultyFilter === f.id}
+                    onPress={() =>
+                      setFacultyFilter(facultyFilter === f.id ? '' : f.id)
+                    }
+                  />
+                ))}
+              </ScrollView>
+
+              <View style={styles.toggleChipsRow}>
+                <PillChip
+                  label="Added by lecturers"
+                  selected={lecturerOnlyFilter}
+                  onPress={() => setLecturerOnlyFilter((v) => !v)}
+                />
+                <PillChip
+                  label="Show archived"
+                  selected={showArchived}
+                  onPress={() => setShowArchived((v) => !v)}
+                />
+              </View>
+            </View>
+          ) : (
+            <View style={styles.archivedBar}>
+              <PillChip
+                label="Show archived"
+                selected={showArchived}
+                onPress={() => setShowArchived((v) => !v)}
+              />
+            </View>
+          )}
+
           {tab === 'faculties' &&
-            (faculties.length === 0 ? (
+            (visibleFaculties.length === 0 ? (
               <Text style={styles.emptyMsg}>
                 No faculties created yet. Add your first faculty below.
               </Text>
             ) : (
-              faculties.map((f) => {
-                const deptCount = departments.filter((d) => d.facultyId === f.id).length;
+              visibleFaculties.map((f) => {
+                const deptCount = departments.filter(
+                  (d) => d.facultyId === f.id && d.active !== false
+                ).length;
                 return (
                   <ListRow
                     key={f.id}
                     title={f.active === false ? `${f.name} (Archived)` : f.name}
                     subtitle={`${deptCount} ${deptCount === 1 ? 'department' : 'departments'}`}
-                    onPress={() => openEditFaculty(f)}
+                    onPress={() => openEditModal(f)}
                     showChevron
                   />
                 );
@@ -290,60 +354,90 @@ export default function AdminStructureScreen() {
             ))}
 
           {tab === 'departments' &&
-            (departments.length === 0 ? (
+            (groupedDepartments.length === 0 ? (
               <Text style={styles.emptyMsg}>
                 No departments yet. Create a faculty first, then add departments.
               </Text>
             ) : (
-              departments.map((d) => {
-                const fac = faculties.find((f) => f.id === d.facultyId);
-                const progCount = programmes.filter((p) => p.departmentId === d.id).length;
-                return (
-                  <ListRow
-                    key={d.id}
-                    title={d.active === false ? `${d.name} (Archived)` : d.name}
-                    subtitle={`${fac?.name ?? 'Faculty'} · ${progCount} ${progCount === 1 ? 'programme' : 'programmes'}`}
-                    onPress={() => openEditDepartment(d)}
-                    showChevron
-                  />
-                );
-              })
+              groupedDepartments.map((group) => (
+                <View key={group.faculty.id} style={styles.groupBlock}>
+                  <Text style={styles.groupHeader}>
+                    {group.faculty.name.toUpperCase()}
+                  </Text>
+                  {group.items.map((d) => {
+                    const progCount = programmes.filter(
+                      (p) => p.departmentId === d.id && p.active !== false
+                    ).length;
+                    return (
+                      <ListRow
+                        key={d.id}
+                        title={d.active === false ? `${d.name} (Archived)` : d.name}
+                        subtitle={`${progCount} ${progCount === 1 ? 'programme' : 'programmes'}`}
+                        onPress={() => openEditModal(d)}
+                        showChevron
+                      />
+                    );
+                  })}
+                </View>
+              ))
             ))}
 
           {tab === 'programmes' &&
-            (programmes.length === 0 ? (
-              <Text style={styles.emptyMsg}>No programmes yet.</Text>
+            (groupedProgrammes.length === 0 ? (
+              <Text style={styles.emptyMsg}>No matching programmes found.</Text>
             ) : (
-              programmes.map((p) => {
-                const dept = departments.find((d) => d.id === p.departmentId);
-                return (
-                  <ListRow
-                    key={p.id}
-                    title={p.active === false ? `${p.name} (Archived)` : p.name}
-                    subtitle={`${dept?.name ?? 'Department'} · ${p.durationLevels ?? 4} levels`}
-                    onPress={() => openEditProgramme(p)}
-                    showChevron
-                  />
-                );
-              })
+              groupedProgrammes.map((group) => (
+                <View key={group.departmentId} style={styles.groupBlock}>
+                  <Text style={styles.groupHeader}>{group.header.toUpperCase()}</Text>
+                  {group.items.map((p) => {
+                    const badges: string[] = [
+                      `${p.durationLevels ?? 4} levels`,
+                    ];
+                    if (p.createdByRole === 'lecturer') badges.push('Added by Lecturer');
+                    if (p.removalRequestedAt) badges.push('Removal requested');
+                    if (p.active === false) badges.push('Archived');
+                    return (
+                      <ListRow
+                        key={p.id}
+                        title={p.name}
+                        subtitle={badges.join(' · ')}
+                        onPress={() => openEditModal(p)}
+                        showChevron
+                      />
+                    );
+                  })}
+                </View>
+              ))
             ))}
 
           {tab === 'courses' &&
-            (courses.length === 0 ? (
-              <Text style={styles.emptyMsg}>No courses created yet.</Text>
+            (groupedCourses.length === 0 ? (
+              <Text style={styles.emptyMsg}>No matching courses found.</Text>
             ) : (
-              courses.map((c) => {
-                const lecCount = c.lecturerIds?.length ?? 0;
-                return (
-                  <ListRow
-                    key={c.id}
-                    title={`${c.code} · ${c.title}${c.active === false ? ' (Archived)' : ''}`}
-                    subtitle={`Level ${c.level} · Sem ${c.semester} · ${lecCount} ${lecCount === 1 ? 'lecturer' : 'lecturers'}`}
-                    onPress={() => openEditCourse(c)}
-                    showChevron
-                  />
-                );
-              })
+              groupedCourses.map((group) => (
+                <View key={group.key} style={styles.groupBlock}>
+                  <Text style={styles.groupHeader}>{group.header.toUpperCase()}</Text>
+                  {group.items.map((c) => {
+                    const lecCount = c.lecturerIds?.length ?? 0;
+                    const badges: string[] = [
+                      `Sem ${c.semester}`,
+                      `${lecCount} ${lecCount === 1 ? 'lecturer' : 'lecturers'}`,
+                    ];
+                    if (c.createdByRole === 'lecturer') badges.push('Added by Lecturer');
+                    if (c.removalRequestedAt) badges.push('Removal requested');
+                    if (c.active === false) badges.push('Archived');
+                    return (
+                      <ListRow
+                        key={c.id}
+                        title={`${c.code} · ${c.title}`}
+                        subtitle={badges.join(' · ')}
+                        onPress={() => openEditModal(c)}
+                        showChevron
+                      />
+                    );
+                  })}
+                </View>
+              ))
             ))}
 
           <Button
@@ -355,205 +449,22 @@ export default function AdminStructureScreen() {
         </ScrollView>
       )}
 
-      <Modal
+      <StructureFormModal
         visible={modalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setModalOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={typography.eyebrow}>
-              {editingId ? 'EDIT STRUCTURE' : 'CREATE STRUCTURE'}
-            </Text>
-            <Text style={[typography.h2, styles.modalTitle]}>
-              {editingId ? `Edit ${tab.slice(0, -1)}` : ctaLabel}
-            </Text>
-
-            <ScrollView style={styles.modalScroll} keyboardShouldPersistTaps="handled">
-              {formError ? (
-                <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{formError}</Text>
-                </View>
-              ) : null}
-
-              {tab !== 'faculties' ? (
-                <SelectField
-                  label="Faculty"
-                  placeholder="Select faculty"
-                  options={faculties.map((f) => ({ value: f.id, label: f.name }))}
-                  value={selectedFacultyId}
-                  onChange={(fid) => {
-                    setSelectedFacultyId(fid);
-                    const nextDept = departments.find((d) => d.facultyId === fid);
-                    setSelectedDepartmentId(nextDept?.id ?? '');
-                    const nextProg = programmes.find(
-                      (p) => p.departmentId === nextDept?.id
-                    );
-                    setSelectedProgrammeId(nextProg?.id ?? '');
-                  }}
-                />
-              ) : null}
-
-              {(tab === 'programmes' || tab === 'courses') ? (
-                <SelectField
-                  label="Department"
-                  placeholder="Select department"
-                  options={filteredDepartments.map((d) => ({
-                    value: d.id,
-                    label: d.name,
-                  }))}
-                  value={selectedDepartmentId}
-                  onChange={(did) => {
-                    setSelectedDepartmentId(did);
-                    const nextProg = programmes.find((p) => p.departmentId === did);
-                    setSelectedProgrammeId(nextProg?.id ?? '');
-                  }}
-                />
-              ) : null}
-
-              {tab === 'courses' ? (
-                <>
-                  <SelectField
-                    label="Programme"
-                    placeholder="Select programme"
-                    options={filteredProgrammes.map((p) => ({
-                      value: p.id,
-                      label: p.name,
-                    }))}
-                    value={selectedProgrammeId}
-                    onChange={setSelectedProgrammeId}
-                  />
-                  <UnderlinedInput
-                    label="Course code"
-                    placeholder="e.g. ITC 401"
-                    value={codeInput}
-                    onChangeText={setCodeInput}
-                    autoCapitalize="characters"
-                  />
-                </>
-              ) : null}
-
-              <UnderlinedInput
-                label={tab === 'courses' ? 'Course title' : 'Name'}
-                placeholder={
-                  tab === 'faculties'
-                    ? 'e.g. Science & Technology'
-                    : tab === 'departments'
-                      ? 'e.g. Information Technology'
-                      : tab === 'programmes'
-                        ? 'e.g. BSc Information Technology'
-                        : 'e.g. Software Engineering'
-                }
-                value={nameInput}
-                onChangeText={setNameInput}
-              />
-
-              {tab === 'programmes' ? (
-                <View style={styles.chipSection}>
-                  <Text style={typography.label}>Duration (levels)</Text>
-                  <View style={styles.chipRow}>
-                    {[2, 3, 4].map((dur) => (
-                      <PillChip
-                        key={dur}
-                        label={`${dur} years`}
-                        selected={durationLevels === dur}
-                        onPress={() => setDurationLevels(dur)}
-                      />
-                    ))}
-                  </View>
-                </View>
-              ) : null}
-
-              {tab === 'courses' ? (
-                <>
-                  <View style={styles.chipSection}>
-                    <Text style={typography.label}>Level</Text>
-                    <View style={styles.chipRow}>
-                      {LEVELS.map((lvl) => (
-                        <PillChip
-                          key={lvl}
-                          label={String(lvl)}
-                          selected={levelInput === lvl}
-                          onPress={() => setLevelInput(lvl)}
-                        />
-                      ))}
-                    </View>
-                  </View>
-
-                  <View style={styles.chipSection}>
-                    <Text style={typography.label}>Semester</Text>
-                    <View style={styles.chipRow}>
-                      {SEMESTERS.map((sem) => (
-                        <PillChip
-                          key={sem}
-                          label={`Semester ${sem}`}
-                          selected={semesterInput === sem}
-                          onPress={() => setSemesterInput(sem)}
-                        />
-                      ))}
-                    </View>
-                  </View>
-
-                  <View style={styles.chipSection}>
-                    <Text style={typography.label}>Assign lecturers</Text>
-                    {lecturers.length === 0 ? (
-                      <Text style={typography.caption}>
-                        No active lecturers available yet.
-                      </Text>
-                    ) : (
-                      <View style={styles.chipRow}>
-                        {lecturers.map((lec) => (
-                          <PillChip
-                            key={lec.uid}
-                            label={lec.fullName}
-                            selected={selectedLecturerIds.includes(lec.uid)}
-                            onPress={() => toggleLecturer(lec.uid)}
-                          />
-                        ))}
-                      </View>
-                    )}
-                  </View>
-                </>
-              ) : null}
-
-              {editingId ? (
-                <View style={styles.chipSection}>
-                  <Text style={typography.label}>Status</Text>
-                  <View style={styles.chipRow}>
-                    <PillChip
-                      label="Active"
-                      selected={activeInput}
-                      onPress={() => setActiveInput(true)}
-                    />
-                    <PillChip
-                      label="Archived"
-                      selected={!activeInput}
-                      onPress={() => setActiveInput(false)}
-                    />
-                  </View>
-                </View>
-              ) : null}
-            </ScrollView>
-
-            <View style={styles.modalActions}>
-              <Button
-                title="Cancel"
-                onPress={() => setModalOpen(false)}
-                variant="outline"
-                style={styles.halfBtn}
-              />
-              <Button
-                title="Save"
-                onPress={handleSave}
-                loading={saving}
-                variant="navy"
-                style={styles.halfBtn}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
+        kind={currentKind}
+        userRole="admin"
+        currentUid={profile?.uid ?? ''}
+        faculties={faculties}
+        departments={departments}
+        programmes={programmes}
+        courses={courses}
+        lecturers={lecturers}
+        editingItem={editingItem}
+        onClose={() => setModalOpen(false)}
+        onSaved={() => {
+          loadAll();
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -589,58 +500,51 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingBottom: spacing.xxxl,
   },
+  filterSection: {
+    paddingTop: spacing.md,
+    gap: spacing.sm,
+  },
+  archivedBar: {
+    paddingTop: spacing.md,
+    flexDirection: 'row',
+  },
+  searchBox: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radii.button,
+    paddingHorizontal: spacing.md,
+    minHeight: touchTarget.minHeight,
+    justifyContent: 'center',
+  },
+  searchInput: {
+    fontFamily: fontFamilies.regular,
+    fontSize: 14,
+    color: colors.ink,
+    paddingVertical: 10,
+  },
+  filterChipsRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  toggleChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  groupBlock: {
+    marginTop: spacing.lg,
+  },
+  groupHeader: {
+    ...typography.eyebrow,
+    color: colors.navy,
+    marginBottom: spacing.xs,
+  },
   emptyMsg: {
     ...typography.caption,
     paddingVertical: spacing.xxl,
   },
   ctaButton: {
     marginTop: spacing.xl,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(27, 35, 51, 0.45)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: colors.white,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: spacing.xxl,
-    maxHeight: '88%',
-  },
-  modalTitle: {
-    marginTop: 4,
-    marginBottom: spacing.md,
-  },
-  modalScroll: {
-    marginBottom: spacing.lg,
-  },
-  errorBox: {
-    backgroundColor: colors.errorBg,
-    borderWidth: 1,
-    borderColor: colors.error,
-    borderRadius: radii.sm,
-    padding: spacing.md,
-    marginBottom: spacing.md,
-  },
-  errorText: {
-    ...typography.caption,
-    color: colors.error,
-  },
-  chipSection: {
-    marginBottom: spacing.lg,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: spacing.md,
-  },
-  halfBtn: {
-    flex: 1,
   },
 });
