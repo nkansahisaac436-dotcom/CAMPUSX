@@ -1,5 +1,6 @@
 import React from 'react';
 import { Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { colors, radii, spacing } from '@/theme/tokens';
 import { fontFamilies } from '@/theme/typography';
@@ -14,11 +15,15 @@ interface AuthHeaderProps {
 
 /**
  * Curved Navy (#14306B) + Gold (#F5B800) header matching the approved login screens.
+ * Respects top safe-area inset so the PU logo clears iOS Dynamic Island / notches.
  */
 export function AuthHeader({ title, subtitle, compact = false }: AuthHeaderProps) {
   const { width } = useWindowDimensions();
-  const headerHeight = compact ? 196 : 238;
-  const curveDrop = 34;
+  const insets = useSafeAreaInsets();
+  const safeTop = Math.max(insets.top, 20);
+  const contentHeight = compact ? 168 : 202;
+  const headerHeight = safeTop + contentHeight;
+  const curveDrop = 32;
 
   const goldPath = `M0,0 L${width},0 L${width},${headerHeight - curveDrop} Q${width / 2},${headerHeight + 12} 0,${headerHeight - curveDrop} Z`;
   const navyPath = `M0,0 L${width},0 L${width},${headerHeight - curveDrop - 8} Q${width / 2},${headerHeight + 2} 0,${headerHeight - curveDrop - 8} Z`;
@@ -35,7 +40,13 @@ export function AuthHeader({ title, subtitle, compact = false }: AuthHeaderProps
         <Path d={navyPath} fill={colors.navy} />
       </Svg>
 
-      <View style={[styles.content, compact && styles.contentCompact]}>
+      <View
+        style={[
+          styles.content,
+          { paddingTop: safeTop + (compact ? 10 : 14) },
+          compact && styles.contentCompact,
+        ]}
+      >
         <View style={[styles.logoBox, compact && styles.logoBoxCompact]}>
           <Image
             source={PU_LOGO}
@@ -59,17 +70,15 @@ const styles = StyleSheet.create({
   wrapper: {
     width: '100%',
     backgroundColor: colors.white,
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     alignItems: 'center',
   },
   content: {
     alignItems: 'center',
     paddingHorizontal: spacing.xl,
-    paddingTop: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   contentCompact: {
-    paddingTop: spacing.md,
     paddingBottom: spacing.xl,
   },
   logoBox: {

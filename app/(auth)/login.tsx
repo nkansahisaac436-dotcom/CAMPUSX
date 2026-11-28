@@ -226,11 +226,11 @@ const styles = StyleSheet.create({
   },
   formContainer: {
     paddingHorizontal: spacing.xxl,
-    paddingTop: spacing.xl,
+    paddingTop: spacing.lg,
     paddingBottom: spacing.xxxl,
   },
   segmentWrap: {
-    marginBottom: spacing.xl,
+    marginBottom: spacing.lg,
   },
   errorBanner: {
     backgroundColor: colors.errorBg,
