@@ -37,14 +37,14 @@ const ROLE_CONFIG: Record<
   student: {
     title: 'Student sign in',
     subtitle: 'Sign in to CampusSphere',
-    identifierLabel: 'Student ID',
-    identifierPlaceholder: 'PUIS/23210033',
+    identifierLabel: 'Student ID or email',
+    identifierPlaceholder: 'PUIS/23210033 or email',
   },
   lecturer: {
     title: 'Lecturer sign in',
     subtitle: 'Lecturer portal',
     identifierLabel: 'Staff ID or email',
-    identifierPlaceholder: 'staff@pentecost.edu.gh',
+    identifierPlaceholder: 'PU-STF-01 or email',
   },
   admin: {
     title: 'Admin sign in',
@@ -121,8 +121,9 @@ export default function LoginScreen() {
                 setIdentifier(text);
                 if (error) setError('');
               }}
-              autoCapitalize={role === 'student' ? 'characters' : 'none'}
+              autoCapitalize="none"
               autoCorrect={false}
+              spellCheck={false}
               keyboardType={role === 'admin' ? 'email-address' : 'default'}
               returnKeyType="next"
             />

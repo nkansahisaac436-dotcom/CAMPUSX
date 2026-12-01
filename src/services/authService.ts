@@ -69,7 +69,8 @@ function isFunctionUnavailable(err: unknown): boolean {
     code === 'functions/not-found' ||
     code === 'functions/unavailable' ||
     code === 'functions/internal' ||
-    code === 'functions/unknown'
+    code === 'functions/unknown' ||
+    code === 'functions/deadline-exceeded'
   );
 }
 
@@ -116,30 +117,32 @@ export async function loginWithRole({
     if (selectedRole === 'admin') {
       throw new Error('Enter your Admin email address.');
     }
-    const resolveFn = httpsCallable<
-      { identifier: string; role: UserRole },
-      ResolveLoginResponse
-    >(functions, 'resolveLoginIdentifier');
 
-    try {
-      const result = await resolveFn({
-        identifier: normalizeIdentifier(trimmed),
-        role: selectedRole,
-      });
-      emailToUse = result.data.email;
-    } catch (err) {
-      if (!isFunctionUnavailable(err)) {
-        throw new Error(mapFirebaseAuthError(err));
-      }
-      const lookupSnap = await getDoc(
-        doc(db, 'loginLookup', makeLookupKey(trimmed))
-      );
-      if (!lookupSnap.exists() || !lookupSnap.data()?.email) {
+    const lookupSnap = await getDoc(
+      doc(db, 'loginLookup', makeLookupKey(trimmed))
+    );
+    if (lookupSnap.exists() && lookupSnap.data()?.email) {
+      emailToUse = String(lookupSnap.data().email);
+    } else {
+      const resolveFn = httpsCallable<
+        { identifier: string; role: UserRole },
+        ResolveLoginResponse
+      >(functions, 'resolveLoginIdentifier');
+
+      try {
+        const result = await resolveFn({
+          identifier: normalizeIdentifier(trimmed),
+          role: selectedRole,
+        });
+        emailToUse = result.data.email;
+      } catch (err) {
+        if (!isFunctionUnavailable(err)) {
+          throw new Error(mapFirebaseAuthError(err));
+        }
         throw new Error(
           'No account found for this ID. Check your ID or sign in with your email address.'
         );
       }
-      emailToUse = String(lookupSnap.data().email);
     }
   }
 
