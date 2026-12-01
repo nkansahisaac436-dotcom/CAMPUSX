@@ -26,14 +26,22 @@ import {
 } from 'firebase/storage';
 
 const firebaseConfig = {
-  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || 'demo-api-key',
+  apiKey:
+    process.env.EXPO_PUBLIC_FIREBASE_API_KEY ||
+    'AIzaSyBZ7mNOixpMUIs_F76MgIbqCfkdhKuGo3M',
   authDomain:
-    process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || 'campussphere-pu.firebaseapp.com',
-  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || 'campussphere-pu',
+    process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ||
+    'campussphere-pu.firebaseapp.com',
+  projectId:
+    process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || 'campussphere-pu',
   storageBucket:
-    process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || 'campussphere-pu.firebasestorage.app',
-  messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '000000000000',
-  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || '1:000000000000:web:000000000000',
+    process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET ||
+    'campussphere-pu.firebasestorage.app',
+  messagingSenderId:
+    process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '125490149336',
+  appId:
+    process.env.EXPO_PUBLIC_FIREBASE_APP_ID ||
+    '1:125490149336:web:561a2d3b271f44e92da4ad',
 };
 
 const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
